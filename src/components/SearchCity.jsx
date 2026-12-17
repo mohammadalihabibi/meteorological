@@ -1,31 +1,117 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "@iconify/react";
-import afghanistanCities from "../data/afghanistanCities";
+import { presetCities } from "../data/worldCities";
+import { searchGlobalCities } from "../services/weatherApi";
+import { useLanguage } from "../context/useLanguage";
+import {
+  formatCoord,
+  getCityKey,
+  getLocalizedCityName,
+  getLocalizedCountryName,
+  isSameCity,
+  readFavorites,
+  writeFavorites,
+} from "../utils/weatherFormatters";
 
-function SearchCity({ onSelect }) {
+function SearchCity({ onSelect, onDetectLocation, detectingLocation = false }) {
+  const { language, t } = useLanguage();
+
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState(false);
-  const [favorites, setFavorites] = useState([]);
+  const [remoteResults, setRemoteResults] = useState([]);
+  const [searching, setSearching] = useState(false);
+  const [favorites, setFavorites] = useState(() => readFavorites());
 
   const wrapperRef = useRef(null);
+  const inputRef = useRef(null);
 
   useEffect(() => {
-    const saved = JSON.parse(localStorage.getItem("favorites")) || [];
-
-    setFavorites(saved);
-  }, []);
-
-  const filteredCities = useMemo(() => {
-    const value = search.trim().toLowerCase();
-
-    if (!value) {
-      return [];
+    function syncFavorites() {
+      setFavorites(readFavorites());
     }
 
-    return afghanistanCities.filter((city) =>
-      city.name.toLowerCase().includes(value),
-    );
-  }, [search]);
+    window.addEventListener("favoritesChanged", syncFavorites);
+    return () => {
+      window.removeEventListener("favoritesChanged", syncFavorites);
+    };
+  }, []);
+
+  const localMatches = useMemo(() => {
+    const value = search.trim().toLowerCase();
+    if (!value) return [];
+    return presetCities
+      .filter((city) => {
+        const localizedCity = getLocalizedCityName(city, language).toLowerCase();
+        const localizedCountry = getLocalizedCountryName(city, language).toLowerCase();
+        const anyName = Object.values(city.names || {}).some((n) =>
+          n.toLowerCase().includes(value),
+        );
+        return (
+          city.name.toLowerCase().includes(value) ||
+          localizedCity.includes(value) ||
+          localizedCountry.includes(value) ||
+          city.country?.toLowerCase().includes(value) ||
+          anyName
+        );
+      })
+      .slice(0, 5);
+  }, [search, language]);
+
+  useEffect(() => {
+    const query = search.trim();
+    if (!query || query.length < 2) {
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setSearching(true);
+      try {
+        const results = await searchGlobalCities(
+          query,
+          language,
+          controller.signal,
+        );
+        if (!controller.signal.aborted) {
+          setRemoteResults(results);
+        }
+      } catch {
+        if (!controller.signal.aborted) {
+          setRemoteResults([]);
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setSearching(false);
+        }
+      }
+    }, 250);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [search, language]);
+
+  const combinedResults = useMemo(() => {
+    const trimmed = search.trim();
+    if (!trimmed) return [];
+
+    const remote = trimmed.length >= 2 ? remoteResults : [];
+    const merged = [...remote];
+
+    for (const local of localMatches) {
+      const alreadyPresent = merged.some(
+        (item) =>
+          Math.abs(item.lat - local.lat) < 0.1 &&
+          Math.abs(item.lon - local.lon) < 0.1,
+      );
+      if (!alreadyPresent) {
+        merged.push(local);
+      }
+    }
+
+    return merged.slice(0, 10);
+  }, [search, remoteResults, localMatches]);
 
   useEffect(() => {
     function handleClickOutside(event) {
@@ -34,188 +120,223 @@ function SearchCity({ onSelect }) {
       }
     }
 
-    function handleEscape(event) {
+    function handleKeyDown(event) {
       if (event.key === "Escape") {
         setOpen(false);
+      }
+
+      if (
+        event.key === "/" &&
+        document.activeElement?.tagName !== "INPUT" &&
+        document.activeElement?.tagName !== "TEXTAREA"
+      ) {
+        event.preventDefault();
+        inputRef.current?.focus();
       }
     }
 
     document.addEventListener("mousedown", handleClickOutside);
-
-    document.addEventListener("keydown", handleEscape);
+    document.addEventListener("keydown", handleKeyDown);
 
     return () => {
       document.removeEventListener("mousedown", handleClickOutside);
-
-      document.removeEventListener("keydown", handleEscape);
+      document.removeEventListener("keydown", handleKeyDown);
     };
   }, []);
 
   function selectCity(city) {
     if (!city) return;
-
-    onSelect?.(city.name);
-
-    localStorage.setItem("selectedCity", city.name);
-
+    onSelect?.(city);
     setSearch("");
+    setRemoteResults([]);
     setOpen(false);
   }
 
   function toggleFavorite(city) {
     if (!city) return;
 
-    const exists = favorites.some((item) => item.city === city.name);
-
-    let updatedFavorites;
-
-    if (exists) {
-      updatedFavorites = favorites.filter((item) => item.city !== city.name);
-    } else {
-      updatedFavorites = [
-        ...favorites,
-        {
-          city: city.name,
-        },
-      ];
-    }
+    const exists = favorites.some((item) => isSameCity(item, city));
+    const updatedFavorites = exists
+      ? favorites.filter((item) => !isSameCity(item, city))
+      : [...favorites, city];
 
     setFavorites(updatedFavorites);
-
-    localStorage.setItem("favorites", JSON.stringify(updatedFavorites));
-  }
-
-  function isFavorite(city) {
-    return favorites.some((item) => item.city === city.name);
+    writeFavorites(updatedFavorites);
   }
 
   function clearSearch() {
     setSearch("");
+    setRemoteResults([]);
     setOpen(false);
+    inputRef.current?.focus();
   }
 
   return (
-    <div
-      ref={wrapperRef}
-      className="
-        relative
-        w-full
-      "
-    >
-      <div
-        className="
-          w-full
-          h-14
-          px-5
-          rounded-3xl
-          bg-white
-          dark:bg-slate-900
-          focus-within:border-2
-          border
-          border-gray-200
-          dark:border-slate-700
-          shadow-sm
-          flex
-          items-center
-          gap-3
-          transition-all
-          duration-300
-          focus-within:border-yellow-400
-          dark:focus-within:border-blue-400
-          focus-within:shadow-lg
-        "
-      >
-        {/* Search Icon */}
-
-        <Icon
-          icon="solar:magnifer-bold-duotone"
-          className="
-            shrink-0
-
-            text-2xl
-
-            text-gray-400
-            dark:text-gray-500
-          "
-        />
-
-        {/* Input */}
-        <input
-          value={search}
-          onFocus={() => {
-            if (search.trim()) {
-              setOpen(true);
-            }
-          }}
-          onChange={(event) => {
-            setSearch(event.target.value);
-            setOpen(true);
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && filteredCities.length > 0) {
-              selectCity(filteredCities[0]);
-            }
-
-            if (event.key === "Escape") {
-              clearSearch();
-            }
-          }}
-          placeholder="جستجوی شهر..."
-          aria-label="جستجوی شهر"
+    <div ref={wrapperRef} className="relative w-full">
+      <div className="flex items-center gap-2">
+        {/* Search Bar */}
+        <div
           className="
             flex-1
             min-w-0
-            bg-transparent
-            border-none
-            outline-none
-            ring-0
-            focus:border-none
-            focus:outline-none
-            focus:ring-0
-            text-lg
-            text-gray-800
-            dark:text-white
-            placeholder:text-gray-400
-            dark:placeholder:text-gray-500
+            h-10
+            px-3
+            rounded-lg
+            bg-white
+            dark:bg-zinc-900
+            border
+            border-zinc-200
+            dark:border-zinc-800
+            flex
+            items-center
+            gap-2.5
+            transition-colors
+            duration-150
+            focus-within:border-sky-500
+            dark:focus-within:border-sky-400
           "
-        />
+        >
+          <Icon
+            icon="solar:magnifer-linear"
+            className="shrink-0 text-base text-zinc-400 dark:text-zinc-500"
+          />
 
-        {/* Clear Button */}
+          <input
+            ref={inputRef}
+            value={search}
+            onFocus={() => {
+              if (search.trim()) {
+                setOpen(true);
+              }
+            }}
+            onChange={(event) => {
+              const val = event.target.value;
+              setSearch(val);
+              if (!val.trim()) {
+                setRemoteResults([]);
+              }
+              setOpen(Boolean(val.trim()));
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && combinedResults.length > 0) {
+                selectCity(combinedResults[0]);
+              }
 
-        {search && (
+              if (event.key === "Escape") {
+                setSearch("");
+                setRemoteResults([]);
+                setOpen(false);
+              }
+            }}
+            placeholder={t("searchPlaceholder")}
+            aria-label={t("searchAria")}
+            className="
+              flex-1
+              min-w-0
+              bg-transparent
+              border-none
+              outline-none
+              focus:outline-none
+              focus-visible:outline-none
+              text-sm
+              text-zinc-900
+              dark:text-zinc-100
+              placeholder:text-zinc-400
+              dark:placeholder:text-zinc-500
+            "
+          />
+
+          {search ? (
+            <button
+              type="button"
+              onClick={clearSearch}
+              aria-label={t("clearSearchAria")}
+              className="
+                shrink-0
+                w-6
+                h-6
+                rounded-md
+                flex
+                items-center
+                justify-center
+                text-zinc-400
+                hover:text-zinc-700
+                dark:hover:text-zinc-200
+                hover:bg-zinc-100
+                dark:hover:bg-zinc-800
+                transition-colors
+              "
+            >
+              <Icon icon="solar:close-circle-linear" className="text-base" />
+            </button>
+          ) : (
+            <kbd
+              className="
+                hidden
+                sm:inline-flex
+                items-center
+                justify-center
+                h-5
+                px-1.5
+                text-[11px]
+                font-mono
+                text-zinc-400
+                dark:text-zinc-500
+                bg-zinc-100
+                dark:bg-zinc-800
+                border
+                border-zinc-200
+                dark:border-zinc-700
+                rounded
+              "
+            >
+              /
+            </kbd>
+          )}
+        </div>
+
+        {/* Detect Current Location Button */}
+        {onDetectLocation && (
           <button
             type="button"
-            onClick={clearSearch}
-            aria-label="پاک کردن جستجو"
+            onClick={onDetectLocation}
+            disabled={detectingLocation}
+            aria-label={t("detectLocation")}
+            title={t("detectLocation")}
             className="
-              shrink-0
-
-              w-9
-              h-9
-
-              rounded-full
-
+              h-10
+              px-3
+              rounded-lg
+              border
+              border-zinc-200
+              dark:border-zinc-800
+              bg-white
+              dark:bg-zinc-900
+              hover:bg-zinc-50
+              dark:hover:bg-zinc-800
+              text-zinc-700
+              dark:text-zinc-300
+              text-xs
+              font-medium
               flex
               items-center
-              justify-center
-
-              hover:bg-gray-100
-              dark:hover:bg-slate-800
-
-              transition-all
+              gap-1.5
+              shrink-0
+              transition-colors
+              disabled:opacity-60
             "
           >
             <Icon
-              icon="solar:close-circle-bold-duotone"
-              className="
-                text-2xl
-
-                text-gray-400
-                hover:text-red-500
-
-                transition
-              "
+              icon="solar:map-point-linear"
+              className={`text-base text-sky-600 dark:text-sky-400 ${
+                detectingLocation ? "animate-pulse" : ""
+              }`}
             />
+            <span className="hidden sm:inline">
+              {detectingLocation
+                ? t("detectingLocation")
+                : t("detectLocation")}
+            </span>
           </button>
         )}
       </div>
@@ -224,170 +345,131 @@ function SearchCity({ onSelect }) {
         <div
           className="
             absolute
-
-            top-[calc(100%+8px)]
-            right-0
-
+            top-[calc(100%+6px)]
+            start-0
             w-full
-
             bg-white
-            dark:bg-slate-900
-
-            rounded-3xl
-
+            dark:bg-zinc-900
+            rounded-xl
             border
-            border-slate-200
-            dark:border-slate-700
-
-            shadow-2xl
-
+            border-zinc-200
+            dark:border-zinc-800
+            shadow-lg
             max-h-80
-
             overflow-y-auto
-
             z-50
-
-            p-2
+            p-1.5
           "
         >
-          {filteredCities.length > 0 ? (
-            filteredCities.map((city) => {
-              const favorite = isFavorite(city);
+          {searching && combinedResults.length === 0 ? (
+            <div className="py-5 px-4 text-center text-xs text-zinc-500 dark:text-zinc-400">
+              {t("searchingCities")}
+            </div>
+          ) : combinedResults.length > 0 ? (
+            <div className="divide-y divide-zinc-100 dark:divide-zinc-800/70">
+              {combinedResults.map((city) => {
+                const favorite = favorites.some((item) =>
+                  isSameCity(item, city),
+                );
+                const displayName = getLocalizedCityName(city, language);
+                const displayCountry = getLocalizedCountryName(city, language);
+                const subtitle = [city.admin1, displayCountry]
+                  .filter(Boolean)
+                  .join(" · ");
 
-              return (
-                <div
-                  key={city.name}
-                  className="
-                    flex
-                    items-center
-                    gap-2
-
-                    px-2
-                    py-2
-
-                    rounded-2xl
-
-                    hover:bg-yellow-50
-                    dark:hover:bg-slate-800
-
-                    transition-all
-                    duration-200
-                  "
-                >
-                  {/* City */}
-
-                  <button
-                    type="button"
-                    onClick={() => selectCity(city)}
+                return (
+                  <div
+                    key={getCityKey(city)}
                     className="
-                      flex-1
-
-                      min-w-0
-
-                      px-3
-                      py-3
-
-                      rounded-2xl
-
-                      text-right
-
-                      text-gray-800
-                      dark:text-white
-
-                      font-semibold
-
-                      hover:text-yellow-600
-                      dark:hover:text-blue-400
-
-                      transition-all
-                    "
-                  >
-                    <span>{city.name}</span>
-                  </button>
-
-                  {/* Favorite */}
-
-                  <button
-                    type="button"
-                    onClick={() => toggleFavorite(city)}
-                    aria-label={
-                      favorite
-                        ? `حذف ${city.name} از شهرهای محبوب`
-                        : `افزودن ${city.name} به شهرهای محبوب`
-                    }
-                    className="
-                      shrink-0
-
-                      w-11
-                      h-11
-
-                      rounded-xl
-
                       flex
                       items-center
-                      justify-center
-
-                      hover:bg-white
-                      dark:hover:bg-slate-700
-
-                      hover:scale-110
-
-                      transition-all
+                      justify-between
+                      gap-2
+                      px-2
+                      py-1
+                      rounded-lg
+                      hover:bg-zinc-50
+                      dark:hover:bg-zinc-800/60
+                      transition-colors
                     "
                   >
-                    <Icon
-                      icon={
+                    <button
+                      type="button"
+                      onClick={() => selectCity(city)}
+                      className="
+                        flex-1
+                        min-w-0
+                        px-2
+                        py-2
+                        text-start
+                        flex
+                        items-center
+                        justify-between
+                        gap-3
+                      "
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate">
+                          {displayName}
+                        </p>
+                        {subtitle && (
+                          <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
+                            {subtitle}
+                          </p>
+                        )}
+                      </div>
+
+                      <span
+                        dir="ltr"
+                        className="text-[11px] tabular-nums text-zinc-400 dark:text-zinc-500 shrink-0 hidden sm:inline"
+                      >
+                        {formatCoord(city.lat, city.lon)}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => toggleFavorite(city)}
+                      aria-label={
                         favorite
-                          ? "solar:star-bold-duotone"
-                          : "solar:star-linear"
+                          ? t("removeFavoriteAria", { city: displayName })
+                          : t("addFavoriteAria", { city: displayName })
                       }
-                      className={`
-                        text-3xl
-
-                        transition-all
-
-                        ${
-                          favorite
-                            ? "text-yellow-500"
-                            : "text-gray-400 dark:text-gray-500"
+                      className="
+                        shrink-0
+                        w-8
+                        h-8
+                        rounded-md
+                        flex
+                        items-center
+                        justify-center
+                        hover:bg-zinc-100
+                        dark:hover:bg-zinc-700/70
+                        transition-colors
+                      "
+                    >
+                      <Icon
+                        icon={
+                          favorite ? "solar:star-bold" : "solar:star-linear"
                         }
-                      `}
-                    />
-                  </button>
-                </div>
-              );
-            })
+                        className={`
+                          text-base
+                          ${
+                            favorite
+                              ? "text-amber-500"
+                              : "text-zinc-400 dark:text-zinc-500"
+                          }
+                        `}
+                      />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
           ) : (
-            <div
-              className="
-                py-8
-                px-4
-
-                text-center
-              "
-            >
-              <Icon
-                icon="solar:magnifer-broken"
-                className="
-                  text-5xl
-
-                  text-gray-300
-                  dark:text-slate-600
-
-                  mx-auto
-                  mb-3
-                "
-              />
-
-              <p
-                className="
-                  text-gray-500
-                  dark:text-gray-400
-
-                  font-medium
-                "
-              >
-                شهری پیدا نشد.
+            <div className="py-6 px-4 text-center">
+              <p className="text-sm text-zinc-500 dark:text-zinc-400">
+                {t("noCityFound")}
               </p>
             </div>
           )}

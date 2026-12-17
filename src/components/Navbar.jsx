@@ -1,31 +1,49 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Icon } from "@iconify/react";
 import { NavLink } from "react-router-dom";
-import { useTheme } from "../context/ThemeContext";
+import { useTheme } from "../context/useTheme";
+import { useLanguage } from "../context/useLanguage";
+import { useUnits } from "../context/useUnits";
 
 function Navbar() {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [langOpen, setLangOpen] = useState(false);
+  const langRef = useRef(null);
 
   const { darkMode, toggleTheme } = useTheme();
+  const { language, languages, setLanguage, t } = useLanguage();
+  const { tempUnitLabel, toggleUnit } = useUnits();
+
+  const currentLang =
+    languages.find((item) => item.code === language) || languages[0];
 
   const menuItems = [
-    {
-      name: "خانه",
-      path: "/",
-    },
-    {
-      name: "شهرهای محبوب",
-      path: "/favorites",
-    },
-    {
-      name: "تنظیمات",
-      path: "/settings",
-    },
-    {
-      name: "درباره",
-      path: "/about",
-    },
+    { name: t("navOverview"), path: "/" },
+    { name: t("navFavorites"), path: "/favorites" },
+    { name: t("navSettings"), path: "/settings" },
+    { name: t("navAbout"), path: "/about" },
   ];
+
+  useEffect(() => {
+    function handleClickOutside(event) {
+      if (langRef.current && !langRef.current.contains(event.target)) {
+        setLangOpen(false);
+      }
+    }
+
+    function handleEscape(event) {
+      if (event.key === "Escape") {
+        setLangOpen(false);
+      }
+    }
+
+    document.addEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, []);
 
   return (
     <header
@@ -34,142 +52,89 @@ function Navbar() {
         top-0
         z-50
         w-full
-
-        bg-white/90
-        dark:bg-slate-950/90
-
-        backdrop-blur-xl
-
+        bg-white/85
+        dark:bg-zinc-950/85
+        backdrop-blur-md
         border-b
-        border-gray-100
-        dark:border-slate-800
-
+        border-zinc-200/80
+        dark:border-zinc-800/80
         transition-colors
-        duration-500
+        duration-200
       "
     >
       <nav
         className="
-          max-w-7xl
+          max-w-5xl
           mx-auto
+          h-14
           px-4
-          py-3
-
+          sm:px-6
           flex
           items-center
           justify-between
-          gap-4
+          gap-3
         "
       >
+        {/* Brand */}
         <NavLink
           to="/"
           className="
             flex
             items-center
-            gap-3
+            gap-2.5
             shrink-0
+            rounded-md
           "
         >
-          <div
+          <span
             className="
-              w-12
-              h-12
-              md:w-14
-              md:h-14
-
-              rounded-2xl
-
-              bg-yellow-100
-              dark:bg-blue-500/10
-
+              w-7
+              h-7
+              rounded-lg
+              bg-zinc-900
+              dark:bg-zinc-100
+              text-white
+              dark:text-zinc-900
               flex
               items-center
               justify-center
-
-              shadow-sm
-
-              transition-all
-              duration-500
             "
           >
-            <Icon
-              icon="solar:cloud-sun-bold-duotone"
-              className="
-                text-4xl
-                md:text-5xl
+            <Icon icon="solar:sun-2-linear" className="text-base" />
+          </span>
 
-                text-yellow-500
-                dark:text-blue-400
-
-                transition-colors
-                duration-500
-              "
-            />
-          </div>
-
-          <h1
+          <span
             className="
-              text-lg
-              md:text-2xl
-
-              font-extrabold
-
-              text-gray-800
-              dark:text-white
-
-              transition-colors
-              duration-500
+              text-sm
+              font-semibold
+              tracking-tight
+              text-zinc-900
+              dark:text-zinc-100
             "
           >
-            هواشناسی افغانستان
-          </h1>
+            {t("brandName")}
+          </span>
         </NavLink>
 
-        <div
-          className="
-            hidden
-            lg:flex
-            items-center
-            gap-2
-          "
-        >
+        {/* Desktop Nav */}
+        <div className="hidden md:flex items-center gap-1">
           {menuItems.map((item) => (
             <NavLink
               key={item.path}
               to={item.path}
               className={({ isActive }) =>
                 `
-                  px-5
-                  py-2.5
-
-                  rounded-2xl
-
-                  font-semibold
-
-                  transition-all
-                  duration-300
-
+                  px-3
+                  py-1.5
+                  rounded-lg
+                  text-sm
+                  font-medium
+                  transition-colors
+                  duration-150
                   ${
                     isActive
-                      ? `
-                        bg-yellow-100
-                        dark:bg-blue-500/10
-
-                        text-yellow-600
-                        dark:text-blue-400
-
-                        shadow-sm
-                      `
-                      : `
-                        text-gray-700
-                        dark:text-gray-200
-
-                        hover:bg-gray-100
-                        dark:hover:bg-slate-800
-
-                        hover:text-yellow-600
-                        dark:hover:text-blue-400
-                      `
+                      ? "bg-zinc-100 dark:bg-zinc-800/80 text-zinc-950 dark:text-white"
+                      : "text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100/60 dark:hover:bg-zinc-900"
                   }
                 `
               }
@@ -179,156 +144,215 @@ function Navbar() {
           ))}
         </div>
 
-        <div
-          className="
-            flex
-            items-center
-            gap-2
-          "
-        >
+        {/* Actions: Unit + Language + Theme + Mobile Menu */}
+        <div className="flex items-center gap-1.5">
+          {/* Unit Switcher */}
+          <button
+            type="button"
+            onClick={toggleUnit}
+            aria-label={t("unitToggleAria")}
+            title={t("unitToggleAria")}
+            className="
+              w-9
+              h-9
+              rounded-lg
+              border
+              border-zinc-200
+              dark:border-zinc-800
+              bg-white
+              dark:bg-zinc-900
+              text-zinc-700
+              dark:text-zinc-300
+              hover:bg-zinc-50
+              dark:hover:bg-zinc-800
+              hover:text-zinc-950
+              dark:hover:text-white
+              text-xs
+              font-semibold
+              tabular-nums
+              flex
+              items-center
+              justify-center
+              transition-colors
+              duration-150
+            "
+          >
+            {tempUnitLabel}
+          </button>
+
+          {/* Language Switcher */}
+          <div ref={langRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setLangOpen((prev) => !prev)}
+              aria-label={t("languageLabel")}
+              aria-expanded={langOpen}
+              title={t("languageLabel")}
+              className="
+                h-9
+                px-2.5
+                rounded-lg
+                border
+                border-zinc-200
+                dark:border-zinc-800
+                bg-white
+                dark:bg-zinc-900
+                text-zinc-700
+                dark:text-zinc-300
+                hover:bg-zinc-50
+                dark:hover:bg-zinc-800
+                hover:text-zinc-950
+                dark:hover:text-white
+                flex
+                items-center
+                gap-1.5
+                text-xs
+                font-medium
+                transition-colors
+                duration-150
+              "
+            >
+              <Icon icon="solar:global-linear" className="text-base" />
+              <span>{currentLang.short}</span>
+            </button>
+
+            {langOpen && (
+              <div
+                className="
+                  absolute
+                  top-[calc(100%+6px)]
+                  end-0
+                  w-44
+                  rounded-xl
+                  border
+                  border-zinc-200
+                  dark:border-zinc-800
+                  bg-white
+                  dark:bg-zinc-900
+                  shadow-lg
+                  p-1
+                  z-50
+                  max-h-72
+                  overflow-y-auto
+                "
+              >
+                {languages.map((item) => {
+                  const active = item.code === language;
+                  return (
+                    <button
+                      key={item.code}
+                      type="button"
+                      onClick={() => {
+                        setLanguage(item.code);
+                        setLangOpen(false);
+                      }}
+                      className={`
+                        w-full
+                        px-2.5
+                        py-2
+                        rounded-lg
+                        text-start
+                        text-xs
+                        flex
+                        items-center
+                        justify-between
+                        gap-2
+                        transition-colors
+                        ${
+                          active
+                            ? "bg-zinc-100 dark:bg-zinc-800 text-zinc-950 dark:text-white font-medium"
+                            : "text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800/60"
+                        }
+                      `}
+                    >
+                      <span>{item.label}</span>
+                      <span className="text-[10px] font-mono text-zinc-400">
+                        {item.short}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Theme Toggle */}
           <button
             type="button"
             onClick={toggleTheme}
-            aria-label={
-              darkMode ? "فعال کردن حالت روشن" : "فعال کردن حالت تاریک"
-            }
-            title={darkMode ? "حالت روشن" : "حالت تاریک"}
+            aria-label={darkMode ? t("toggleLightAria") : t("toggleDarkAria")}
+            title={darkMode ? t("themeLight") : t("themeDark")}
             className="
-              w-11
-              h-11
-              md:w-12
-              md:h-12
-
-              rounded-2xl
-
-              bg-yellow-100
-              dark:bg-slate-800
-
+              w-9
+              h-9
+              rounded-lg
               border
-              border-yellow-100
-              dark:border-slate-700
-
+              border-zinc-200
+              dark:border-zinc-800
+              bg-white
+              dark:bg-zinc-900
+              text-zinc-600
+              dark:text-zinc-300
+              hover:bg-zinc-50
+              dark:hover:bg-zinc-800
+              hover:text-zinc-900
+              dark:hover:text-white
               flex
               items-center
               justify-center
-
-              transition-all
-              duration-300
-
-              hover:scale-105
-              hover:shadow-md
-
-              focus:outline-none
-              focus:ring-2
-              focus:ring-yellow-400
-              dark:focus:ring-blue-500
+              transition-colors
+              duration-150
             "
           >
             <Icon
-              icon={
-                darkMode
-                  ? "solar:sun-bold-duotone"
-                  : "solar:moon-stars-bold-duotone"
-              }
-              className="
-                text-3xl
-
-                text-yellow-500
-                dark:text-blue-400
-
-                transition-all
-                duration-500
-              "
+              icon={darkMode ? "solar:sun-linear" : "solar:moon-linear"}
+              className="text-lg"
             />
           </button>
 
+          {/* Mobile Drawer Trigger */}
           <button
             type="button"
             onClick={() => setMenuOpen((prev) => !prev)}
-            aria-label={menuOpen ? "بستن منو" : "باز کردن منو"}
+            aria-label={menuOpen ? t("menuCloseAria") : t("menuOpenAria")}
+            aria-expanded={menuOpen}
             className="
-              lg:hidden
-
-              w-11
-              h-11
-              md:w-12
-              md:h-12
-
-              rounded-2xl
-
-              bg-gray-100
-              dark:bg-slate-800
-
+              md:hidden
+              w-9
+              h-9
+              rounded-lg
               border
-              border-gray-200
-              dark:border-slate-700
-
+              border-zinc-200
+              dark:border-zinc-800
+              bg-white
+              dark:bg-zinc-900
+              text-zinc-700
+              dark:text-zinc-200
+              hover:bg-zinc-50
+              dark:hover:bg-zinc-800
               flex
               items-center
               justify-center
-
-              transition-all
-              duration-300
-
-              hover:scale-105
-
-              focus:outline-none
+              transition-colors
+              duration-150
             "
           >
             <Icon
               icon={
                 menuOpen
-                  ? "solar:close-circle-bold-duotone"
-                  : "solar:hamburger-menu-bold-duotone"
+                  ? "solar:close-circle-linear"
+                  : "solar:hamburger-menu-linear"
               }
-              className="
-                text-3xl
-
-                text-yellow-500
-                dark:text-blue-400
-
-                transition-colors
-                duration-500
-              "
+              className="text-lg"
             />
           </button>
         </div>
       </nav>
 
+      {/* Mobile Drawer */}
       {menuOpen && (
-        <div
-          className="
-            lg:hidden
-            px-4
-            pb-4
-          "
-        >
-          <div
-            className="
-              max-w-7xl
-              mx-auto
-
-              bg-white
-              dark:bg-slate-900
-
-              rounded-3xl
-
-              p-4
-
-              shadow-xl
-
-              border
-              border-gray-100
-              dark:border-slate-800
-
-              flex
-              flex-col
-              gap-2
-
-              transition-colors
-              duration-500
-            "
-          >
+        <div className="md:hidden border-t border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-4 py-3">
+          <div className="max-w-5xl mx-auto flex flex-col gap-1">
             {menuItems.map((item) => (
               <NavLink
                 key={item.path}
@@ -336,35 +360,17 @@ function Navbar() {
                 onClick={() => setMenuOpen(false)}
                 className={({ isActive }) =>
                   `
-                    px-5
-                    py-3
-
-                    rounded-2xl
-
-                    font-semibold
-
-                    transition-all
-                    duration-300
-
+                    px-3
+                    py-2
+                    rounded-lg
+                    text-sm
+                    font-medium
+                    transition-colors
+                    duration-150
                     ${
                       isActive
-                        ? `
-                          bg-yellow-100
-                          dark:bg-blue-500/10
-
-                          text-yellow-600
-                          dark:text-blue-400
-                        `
-                        : `
-                          text-gray-700
-                          dark:text-gray-200
-
-                          hover:bg-gray-100
-                          dark:hover:bg-slate-800
-
-                          hover:text-yellow-600
-                          dark:hover:text-blue-400
-                        `
+                        ? "bg-zinc-100 dark:bg-zinc-800 text-zinc-950 dark:text-white"
+                        : "text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100/60 dark:hover:bg-zinc-900 hover:text-zinc-900 dark:hover:text-zinc-100"
                     }
                   `
                 }

@@ -2,96 +2,122 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-@import url("https://fonts.googleapis.com/css2?family=Vazirmatn:wght@100..900&display=swap");
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
 
-* {
-  box-sizing: border-box;
+  html {
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  html,
+  body,
+  #root {
+    min-height: 100%;
+  }
+
+  body {
+    margin: 0;
+    font-family: "Vazirmatn", system-ui, -apple-system, "Segoe UI", sans-serif;
+    background-color: #fafafa;
+    color: #18181b;
+    transition:
+      background-color 0.2s ease,
+      color 0.2s ease;
+  }
+
+  html[lang="en"] body,
+  html[dir="ltr"] body {
+    font-family: "Montserrat", "Vazirmatn", system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+
+  html[lang="fa"] body,
+  html[dir="rtl"] body {
+    font-family: "Vazirmatn", system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+
+  html.dark body {
+    background-color: #09090b;
+    color: #fafafa;
+  }
+
+  button {
+    cursor: pointer;
+    font-family: inherit;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  input,
+  textarea,
+  select {
+    font-family: inherit;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible {
+    outline: 2px solid #0284c7;
+    outline-offset: 2px;
+  }
+
+  html.dark button:focus-visible,
+  html.dark a:focus-visible,
+  html.dark textarea:focus-visible,
+  html.dark select:focus-visible {
+    outline-color: #38bdf8;
+  }
+
+  input:focus,
+  input:focus-visible {
+    outline: none;
+  }
 }
 
-html {
-  direction: rtl;
-  scroll-behavior: smooth;
-}
-
-html,
-body,
-#root {
-  min-height: 100%;
-}
-
-body {
-  margin: 0;
-
-  font-family: "Vazirmatn", "IRANSans", "Segoe UI", sans-serif;
-
-  background-color: #f8fafc;
-  color: #1f2937;
-
-  transition:
-    background-color 0.3s ease,
-    color 0.3s ease;
-}
-
-html.dark body {
-  background-color: #020617;
-  color: #f8fafc;
-}
-
-button {
-  cursor: pointer;
-  font-family: inherit;
-}
-
-button:disabled {
-  cursor: not-allowed;
-}
-
-input,
-textarea,
-select {
-  font-family: inherit;
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
 ::selection {
-  background-color: #facc15;
-  color: #111827;
-}
-
-html.dark ::selection {
-  background-color: #3b82f6;
+  background-color: #0284c7;
   color: #ffffff;
 }
 
+html.dark ::selection {
+  background-color: #38bdf8;
+  color: #09090b;
+}
+
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #f1f5f9;
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
+  background: #d4d4d8;
   border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
-}
-
-/* Dark Scrollbar */
-
-html.dark ::-webkit-scrollbar-track {
-  background: #0f172a;
+  background: #a1a1aa;
 }
 
 html.dark ::-webkit-scrollbar-thumb {
-  background: #334155;
+  background: #27272a;
 }
 
 html.dark ::-webkit-scrollbar-thumb:hover {
-  background: #475569;
+  background: #3f3f46;
 }
 
 .no-scrollbar::-webkit-scrollbar {
@@ -101,18 +127,4 @@ html.dark ::-webkit-scrollbar-thumb:hover {
 .no-scrollbar {
   scrollbar-width: none;
   -ms-overflow-style: none;
-}
-
-button:focus-visible,
-input:focus-visible,
-textarea:focus-visible,
-select:focus-visible {
-  outline-offset: 2px;
-}
-
-html.dark button:focus-visible,
-html.dark input:focus-visible,
-html.dark textarea:focus-visible,
-html.dark select:focus-visible {
-  outline-color: #60a5fa;
 }

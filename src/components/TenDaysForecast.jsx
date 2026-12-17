@@ -1,135 +1,40 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import useEmblaCarousel from "embla-carousel-react";
-import ForecastDay from "./ForecastDay";
 import { Icon } from "@iconify/react";
+import ForecastDay from "./ForecastDay";
+import { useLanguage } from "../context/useLanguage";
+import { useUnits } from "../context/useUnits";
+import {
+  getWeatherIcon,
+  getWeatherIconTone,
+  getWeatherTextKey,
+} from "../utils/weatherFormatters";
 
-function getWeatherIcon(code, time) {
-  const hour = Number(time.slice(11, 13));
-
-  // آسمان صاف
-  if (code === 0) {
-    // شب
-    if (hour >= 19 || hour < 6) {
-      return "solar:moon-bold-duotone";
-    }
-
-    // روز
-    return "solar:sun-bold-duotone";
-  }
-
-  // کمی ابری
-  if ([1, 2].includes(code)) {
-    return "solar:cloud-sun-bold-duotone";
-  }
-
-  // کاملاً ابری
-  if (code === 3) {
-    return "solar:cloud-bold-duotone";
-  }
-
-  // مه
-  if ([45, 48].includes(code)) {
-    return "solar:cloud-fog-bold-duotone";
-  }
-
-  // باران
-  if ([51, 53, 55, 61, 63, 65, 80, 81, 82].includes(code)) {
-    return "solar:cloud-rain-bold-duotone";
-  }
-
-  // برف
-  if ([71, 73, 75, 77, 85, 86].includes(code)) {
-    return "solar:cloud-snow-bold-duotone";
-  }
-
-  // طوفان
-  if ([95, 96, 99].includes(code)) {
-    return "solar:cloud-bolt-bold-duotone";
-  }
-
-  return "solar:cloud-bold-duotone";
-}
-
-function getWeatherText(code, time) {
-  const hour = Number(time.slice(11, 13));
-
-  // آسمان صاف
-  if (code === 0) {
-    if (hour >= 19 || hour < 6) {
-      return "صاف";
-    }
-
-    return "آفتابی";
-  }
-
-  // کمی ابری
-  if ([1, 2].includes(code)) {
-    return "کمی ابری";
-  }
-
-  // ابری
-  if (code === 3) {
-    return "ابری";
-  }
-
-  // مه
-  if ([45, 48].includes(code)) {
-    return "مه";
-  }
-
-  // باران
-  if ([51, 53, 55, 61, 63, 65, 80, 81, 82].includes(code)) {
-    return "بارانی";
-  }
-
-  // برف
-  if ([71, 73, 75, 77, 85, 86].includes(code)) {
-    return "برفی";
-  }
-
-  // طوفان
-  if ([95, 96, 99].includes(code)) {
-    return "طوفانی";
-  }
-
-  return "نامشخص";
-}
-
-const weekDays = [
-  "یکشنبه",
-  "دوشنبه",
-  "سه‌شنبه",
-  "چهارشنبه",
-  "پنجشنبه",
-  "جمعه",
-  "شنبه",
-];
-
-function getDayName(index, date) {
+function formatDayLabel(index, date, locale, todayLabel) {
   if (index === 0) {
-    return "امروز";
+    return todayLabel;
   }
 
-  const day = new Date(`${date}T12:00:00`).getDay();
-
-  return weekDays[day];
+  try {
+    return new Intl.DateTimeFormat(locale, { weekday: "long" }).format(
+      new Date(`${date}T12:00:00`),
+    );
+  } catch {
+    return date;
+  }
 }
 
-function TenDaysForecast({ city = "هرات", weather }) {
+function TenDaysForecast({ city, weather }) {
+  const { locale, t } = useLanguage();
+  const { convertTemp, formatTemp, formatWind } = useUnits();
   const [selectedDay, setSelectedDay] = useState(null);
-  const [showForecast, setShowForecast] = useState(false);
-
-  if (
-    !weather ||
-    !weather.daily ||
-    !weather.hourly ||
-    !weather.daily.time ||
-    !weather.hourly.time
-  ) {
-    return null;
-  }
+  const [showForecast, setShowForecast] = useState(true);
 
   const forecast = useMemo(() => {
+    if (!weather?.daily?.time || !weather?.hourly?.time) {
+      return [];
+    }
+
     return weather.daily.time.map((date, index) => {
       const dailyCode = weather.daily.weather_code?.[index] ?? 0;
 
@@ -143,322 +48,284 @@ function TenDaysForecast({ city = "هرات", weather }) {
 
           return {
             id: `${date}-${hourIndex}`,
-
             time: time.slice(11, 16),
-
-            temp:
-              weather.hourly.temperature_2m?.[hourIndex] != null
-                ? `${Math.round(weather.hourly.temperature_2m[hourIndex])}°`
-                : "—",
-
+            temp: formatTemp(weather.hourly.temperature_2m?.[hourIndex]),
             code,
-
             icon: getWeatherIcon(code, time),
-
-            condition: getWeatherText(code, time),
+            iconTone: getWeatherIconTone(code, time),
+            condition: t(getWeatherTextKey(code, time)),
           };
         })
         .filter(Boolean);
 
+      const minRaw = weather.daily.temperature_2m_min?.[index];
+      const maxRaw = weather.daily.temperature_2m_max?.[index];
+
       return {
         date,
-
-        day: getDayName(index, date),
-
+        day: formatDayLabel(index, date, locale, t("today")),
         icon: getWeatherIcon(dailyCode, `${date}T12:00`),
-
-        min:
-          weather.daily.temperature_2m_min?.[index] != null
-            ? `${Math.round(weather.daily.temperature_2m_min[index])}°`
-            : "—",
-
-        max:
-          weather.daily.temperature_2m_max?.[index] != null
-            ? `${Math.round(weather.daily.temperature_2m_max[index])}°`
-            : "—",
-
-        description: getWeatherText(dailyCode, `${date}T12:00`),
-
+        iconTone: getWeatherIconTone(dailyCode, `${date}T12:00`),
+        precipProb: Math.round(
+          weather.daily.precipitation_probability_max?.[index] ?? 0,
+        ),
+        minVal: convertTemp(minRaw),
+        maxVal: convertTemp(maxRaw),
+        min: formatTemp(minRaw),
+        max: formatTemp(maxRaw),
+        description: t(getWeatherTextKey(dailyCode, `${date}T12:00`)),
         humidity:
           weather.daily.relative_humidity_2m_max?.[index] != null
             ? `${Math.round(weather.daily.relative_humidity_2m_max[index])}%`
             : "—",
-
-        wind:
-          weather.daily.wind_speed_10m_max?.[index] != null
-            ? `${Math.round(weather.daily.wind_speed_10m_max[index])} km/h`
-            : "—",
-
-        feels:
-          weather.daily.apparent_temperature_max?.[index] != null
-            ? `${Math.round(weather.daily.apparent_temperature_max[index])}°`
-            : "—",
-
+        wind: formatWind(weather.daily.wind_speed_10m_max?.[index]),
+        feels: formatTemp(weather.daily.apparent_temperature_max?.[index]),
         sunrise: weather.daily.sunrise?.[index]
           ? weather.daily.sunrise[index].slice(11, 16)
           : "—",
-
         sunset: weather.daily.sunset?.[index]
           ? weather.daily.sunset[index].slice(11, 16)
           : "—",
-
+        uvMax:
+          weather.daily.uv_index_max?.[index] != null
+            ? (Math.round(weather.daily.uv_index_max[index] * 10) / 10).toString()
+            : "—",
         hourly,
       };
     });
-  }, [weather]);
+  }, [weather, locale, convertTemp, formatTemp, formatWind, t]);
+
+  const { rangeMin, rangeMax } = useMemo(() => {
+    const mins = forecast
+      .map((item) => item.minVal)
+      .filter((v) => v != null);
+    const maxs = forecast
+      .map((item) => item.maxVal)
+      .filter((v) => v != null);
+
+    if (mins.length === 0 || maxs.length === 0) {
+      return { rangeMin: 0, rangeMax: 0 };
+    }
+
+    return {
+      rangeMin: Math.min(...mins),
+      rangeMax: Math.max(...maxs),
+    };
+  }, [forecast]);
+
+  if (forecast.length === 0) {
+    return null;
+  }
 
   return (
-    <section className="w-full">
+    <section
+      className="
+        bg-white
+        dark:bg-zinc-900
+        border
+        border-zinc-200/80
+        dark:border-zinc-800
+        rounded-xl
+        overflow-hidden
+      "
+    >
+      {/* Section Header */}
       <button
         type="button"
-        onClick={() => setShowForecast(!showForecast)}
+        onClick={() => setShowForecast((prev) => !prev)}
+        aria-expanded={showForecast}
         className="
           w-full
-          bg-white
-          dark:bg-slate-900
-          rounded-3xl
-          border
-          border-gray-100
-          dark:border-slate-700
-          shadow-sm
-          p-5
+          px-4
+          sm:px-5
+          py-3.5
           flex
           items-center
           justify-between
-          hover:shadow-lg
-          transition-all
-          duration-300
+          gap-4
+          text-start
+          hover:bg-zinc-50/70
+          dark:hover:bg-zinc-800/30
+          transition-colors
         "
       >
-        <span
-          className="
-            text-xl
-            font-bold
-            text-gray-800
-            dark:text-white
-          "
-        >
-          پیش‌بینی ۱۰ روز آینده
-        </span>
+        <div className="flex items-center gap-2">
+          <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+            {t("tenDaysTitle")}
+          </h2>
+          {city && (
+            <span className="text-xs text-zinc-400 dark:text-zinc-500">
+              · {city}
+            </span>
+          )}
+        </div>
 
-        <Icon
-          icon={
-            showForecast
-              ? "solar:alt-arrow-up-bold"
-              : "solar:alt-arrow-down-bold"
-          }
-          className="
-            text-3xl
-            text-yellow-500
-          "
-        />
+        <span className="flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400">
+          <span>{showForecast ? t("collapse") : t("expand")}</span>
+          <Icon
+            icon="solar:alt-arrow-down-linear"
+            className={`text-sm transition-transform duration-200 ${
+              showForecast ? "rotate-180" : ""
+            }`}
+          />
+        </span>
       </button>
 
-      <div
-        className={`
-          overflow-hidden
-          transition-all
-          duration-500
-
-          ${
-            showForecast
-              ? "max-h-[8000px] opacity-100 mt-5"
-              : "max-h-0 opacity-0"
-          }
-        `}
-      >
-        <div
-          className="
-            bg-white
-            dark:bg-slate-900
-            rounded-3xl
-            shadow-sm
-            border
-            border-gray-100
-            dark:border-slate-700
-            overflow-hidden
-          "
-        >
+      {showForecast && (
+        <div className="border-t border-zinc-100 dark:border-zinc-800/80 divide-y divide-zinc-100 dark:divide-zinc-800/80">
           {forecast.map((item, index) => (
             <DayWeather
               key={`${item.date}-${index}`}
               item={item}
               index={index}
+              rangeMin={rangeMin}
+              rangeMax={rangeMax}
               selectedDay={selectedDay}
               setSelectedDay={setSelectedDay}
             />
           ))}
         </div>
-      </div>
+      )}
     </section>
   );
 }
 
-function DayWeather({ item, index, selectedDay, setSelectedDay }) {
+function DayWeather({
+  item,
+  index,
+  rangeMin,
+  rangeMax,
+  selectedDay,
+  setSelectedDay,
+}) {
+  const { t } = useLanguage();
   const open = selectedDay === index;
 
   return (
-    <div
-      className={`
-        transition-all
-        duration-300
-
-        ${open ? "bg-yellow-50 dark:bg-yellow-500/10" : ""}
-      `}
-    >
-      {/* ردیف روز */}
-
-      <div
+    <div>
+      <button
+        type="button"
         onClick={() => setSelectedDay(open ? null : index)}
-        className="cursor-pointer"
+        aria-expanded={open}
+        className="w-full text-start block"
       >
         <ForecastDay
           day={item.day}
           icon={item.icon}
+          iconTone={item.iconTone}
+          description={item.description}
+          precipProb={item.precipProb}
           min={item.min}
           max={item.max}
+          minVal={item.minVal}
+          maxVal={item.maxVal}
+          rangeMin={rangeMin}
+          rangeMax={rangeMax}
           open={open}
         />
-      </div>
+      </button>
 
-      {/* جزئیات */}
-
-      <div
-        className={`
-          overflow-hidden
-          transition-all
-          duration-500
-
-          ${open ? "max-h-[7000px] opacity-100" : "max-h-0 opacity-0"}
-        `}
-      >
+      {open && (
         <div
           className="
-            p-6
             border-t
-            border-yellow-200
-            dark:border-yellow-500/30
+            border-zinc-100
+            dark:border-zinc-800
+            bg-zinc-50/70
+            dark:bg-zinc-950/40
+            px-4
+            sm:px-5
+            py-4
+            space-y-4
           "
         >
-          {/* عنوان */}
-
-          <h3
-            className="
-              text-2xl
-              font-bold
-              text-gray-800
-              dark:text-white
-              mb-2
-            "
-          >
-            وضعیت آب‌وهوای روز {item.day}
-          </h3>
-
-          {/* وضعیت */}
-
-          <p
-            className="
-              text-gray-500
-              dark:text-gray-400
-              mb-6
-            "
-          >
-            {item.description}
-          </p>
-
-          {/* اطلاعات */}
-
+          {/* Daily Metrics Strip */}
           <div
             className="
               grid
-              grid-cols-1
-              sm:grid-cols-3
-              gap-4
+              grid-cols-2
+              sm:grid-cols-6
+              gap-px
+              bg-zinc-200/70
+              dark:bg-zinc-800
+              border
+              border-zinc-200/70
+              dark:border-zinc-800
+              rounded-lg
+              overflow-hidden
             "
           >
-            <InfoCard
-              title="رطوبت"
-              value={item.humidity}
-              icon="solar:waterdrops-bold-duotone"
-            />
-
-            <InfoCard
-              title="سرعت باد"
-              value={item.wind}
-              icon="solar:wind-bold-duotone"
-            />
-
-            <InfoCard
-              title="احساس دما"
-              value={item.feels}
-              icon="solar:temperature-bold-duotone"
-            />
-          </div>
-
-          {/* طلوع و غروب */}
-
-          <div
-            className="
-              grid
-              grid-cols-1
-              sm:grid-cols-2
-              gap-4
-              mt-5
-            "
-          >
-            <InfoBox title="طلوع آفتاب" value={item.sunrise} />
-
-            <InfoBox title="غروب آفتاب" value={item.sunset} />
+            <MetricCell label={t("feelsLike")} value={item.feels} ltr />
+            <MetricCell label={t("humidity")} value={item.humidity} ltr />
+            <MetricCell label={t("maxWind")} value={item.wind} ltr />
+            <MetricCell label={t("uvIndex")} value={item.uvMax} ltr />
+            <MetricCell label={t("sunrise")} value={item.sunrise} ltr />
+            <MetricCell label={t("sunset")} value={item.sunset} ltr />
           </div>
 
           <DayHourlyForecast day={item.day} hourly={item.hourly} />
         </div>
-      </div>
+      )}
+    </div>
+  );
+}
+
+function MetricCell({ label, value, ltr = false }) {
+  return (
+    <div className="bg-white dark:bg-zinc-900 px-3 py-2.5">
+      <p className="text-[11px] text-zinc-500 dark:text-zinc-400">{label}</p>
+      <p
+        dir={ltr ? "ltr" : undefined}
+        className="mt-0.5 text-sm font-semibold tabular-nums text-zinc-900 dark:text-zinc-100 text-start"
+      >
+        {value}
+      </p>
     </div>
   );
 }
 
 function DayHourlyForecast({ day, hourly }) {
+  const { dir, t } = useLanguage();
+
   const [emblaRef, emblaApi] = useEmblaCarousel({
-    direction: "rtl",
+    direction: dir,
     align: "start",
     containScroll: "trimSnaps",
-    slidesToScroll: 1,
+    slidesToScroll: 2,
   });
 
   const [canPrev, setCanPrev] = useState(false);
   const [canNext, setCanNext] = useState(false);
 
-  /* وضعیت فلش‌ها */
-
   const onSelect = useCallback(() => {
     if (!emblaApi) return;
-
     setCanPrev(emblaApi.canScrollPrev());
     setCanNext(emblaApi.canScrollNext());
   }, [emblaApi]);
 
   useEffect(() => {
     if (!emblaApi) return;
+    emblaApi.reInit({ direction: dir });
+  }, [emblaApi, dir]);
 
-    onSelect();
+  useEffect(() => {
+    if (!emblaApi) return;
+
+    const rafId = requestAnimationFrame(onSelect);
 
     emblaApi.on("select", onSelect);
     emblaApi.on("reInit", onSelect);
 
     return () => {
+      cancelAnimationFrame(rafId);
       emblaApi.off("select", onSelect);
       emblaApi.off("reInit", onSelect);
     };
   }, [emblaApi, onSelect]);
 
-  /* فلش قبلی */
-
   const scrollPrev = useCallback(() => {
     emblaApi?.scrollPrev();
   }, [emblaApi]);
-
-  /* فلش بعدی */
 
   const scrollNext = useCallback(() => {
     emblaApi?.scrollNext();
@@ -469,327 +336,124 @@ function DayHourlyForecast({ day, hourly }) {
   }
 
   return (
-    <div className="mt-8">
-      {/* عنوان */}
-
-      <div className="mb-5">
-        <h4
-          className="
-            text-xl
-            font-bold
-            text-gray-800
-            dark:text-white
-          "
-        >
-          پیش‌بینی ساعتی {day}
+    <div className="border border-zinc-200/80 dark:border-zinc-800 rounded-lg bg-white dark:bg-zinc-900 overflow-hidden">
+      <div className="px-3.5 py-2.5 border-b border-zinc-100 dark:border-zinc-800 flex items-center justify-between gap-2">
+        <h4 className="text-xs font-medium text-zinc-600 dark:text-zinc-400">
+          {t("hourlyDetailsFor", { day })}
         </h4>
-      </div>
 
-      {/* اسلایدر */}
-
-      <div className="relative">
-        <button
-          type="button"
-          onClick={scrollPrev}
-          disabled={!canPrev}
-          aria-label="ساعات قبلی"
-          className={`
-            hidden
-            lg:flex
-            absolute
-            left-0
-            top-1/2
-            -translate-y-1/2
-            -translate-x-1/2
-            z-20
-            w-12
-            h-12
-            rounded-full
-            items-center
-            justify-center
-            border
-            shadow-xl
-            transition-all
-            duration-300
-
-            ${
-              canPrev
-                ? `
-                  bg-white
-                  dark:bg-slate-800
-                  border-gray-200
-                  dark:border-slate-700
-                  hover:scale-110
-                  hover:shadow-2xl
-                  cursor-pointer
-                `
-                : `
-                  bg-gray-100
-                  dark:bg-slate-800
-                  border-gray-200
-                  dark:border-slate-700
-                  opacity-40
-                  cursor-not-allowed
-                `
-            }
-          `}
-        >
-          <Icon
-            icon="solar:alt-arrow-left-bold"
+        <div className="hidden sm:flex items-center gap-1">
+          <button
+            type="button"
+            onClick={scrollPrev}
+            disabled={!canPrev}
+            aria-label={t("prevHoursAria")}
             className="
-              text-2xl
-              text-yellow-600
-              dark:text-yellow-400
+              w-6
+              h-6
+              rounded
+              border
+              border-zinc-200
+              dark:border-zinc-800
+              flex
+              items-center
+              justify-center
+              text-zinc-500
+              hover:bg-zinc-50
+              dark:hover:bg-zinc-800
+              disabled:opacity-35
+              transition-colors
             "
-          />
-        </button>
+          >
+            <Icon
+              icon={
+                dir === "rtl"
+                  ? "solar:alt-arrow-right-linear"
+                  : "solar:alt-arrow-left-linear"
+              }
+              className="text-xs"
+            />
+          </button>
 
-        <button
-          type="button"
-          onClick={scrollNext}
-          disabled={!canNext}
-          aria-label="ساعات بعدی"
-          className={`
-            hidden
-            lg:flex
-            absolute
-            right-0
-            top-1/2
-            -translate-y-1/2
-            translate-x-1/2
-            z-20
-            w-12
-            h-12
-            rounded-full
-            items-center
-            justify-center
-            border
-            shadow-xl
-            transition-all
-            duration-300
-
-            ${
-              canNext
-                ? `
-                  bg-white
-                  dark:bg-slate-800
-                  border-gray-200
-                  dark:border-slate-700
-                  hover:scale-110
-                  hover:shadow-2xl
-                  cursor-pointer
-                `
-                : `
-                  bg-gray-100
-                  dark:bg-slate-800
-                  border-gray-200
-                  dark:border-slate-700
-                  opacity-40
-                  cursor-not-allowed
-                `
-            }
-          `}
-        >
-          <Icon
-            icon="solar:alt-arrow-right-bold"
+          <button
+            type="button"
+            onClick={scrollNext}
+            disabled={!canNext}
+            aria-label={t("nextHoursAria")}
             className="
-              text-2xl
-              text-yellow-600
-              dark:text-yellow-400
+              w-6
+              h-6
+              rounded
+              border
+              border-zinc-200
+              dark:border-zinc-800
+              flex
+              items-center
+              justify-center
+              text-zinc-500
+              hover:bg-zinc-50
+              dark:hover:bg-zinc-800
+              disabled:opacity-35
+              transition-colors
             "
-          />
-        </button>
-
-        <div
-          ref={emblaRef}
-          className="
-            overflow-hidden
-            px-1
-            cursor-grab
-            active:cursor-grabbing
-          "
-        >
-          <div className="flex mb-2">
-            {hourly.map((item, index) => (
-              <div
-                key={`${item.id}-${index}`}
-                className="
-                  flex-[0_0_50%]
-                  sm:flex-[0_0_33.333%]
-                  md:flex-[0_0_25%]
-                  lg:flex-[0_0_16.666%]
-                  px-2
-                "
-              >
-                <div
-                  className="
-                    h-full
-                    min-h-52
-                    bg-slate-50
-                    dark:bg-slate-800
-                    rounded-3xl
-                    border
-                    border-gray-100
-                    dark:border-slate-700
-                    shadow-sm
-                    p-5
-                    text-center
-                    transition-all
-                    duration-300
-                    hover:-translate-y-1
-                    hover:shadow-xl
-                    hover:border-yellow-200
-                    dark:hover:border-yellow-500/30
-                    mt-1
-                  "
-                >
-                  {/* ساعت */}
-
-                  <p
-                    className="
-                      text-sm
-                      font-medium
-                      text-gray-500
-                      dark:text-gray-400
-                    "
-                  >
-                    {item.time}
-                  </p>
-
-                  {/* آیکن */}
-
-                  <Icon
-                    icon={item.icon}
-                    className="
-                      text-5xl
-                      text-yellow-500
-                      mx-auto
-                      my-4
-                    "
-                  />
-
-                  {/* وضعیت */}
-
-                  <p
-                    className="
-                      text-sm
-                      font-semibold
-                      text-gray-600
-                      dark:text-gray-300
-                      min-h-5
-                    "
-                  >
-                    {item.condition}
-                  </p>
-
-                  {/* دما */}
-
-                  <h3
-                    className="
-                      mt-3
-                      text-2xl
-                      font-bold
-                      text-gray-800
-                      dark:text-white
-                    "
-                  >
-                    {item.temp}
-                  </h3>
-                </div>
-              </div>
-            ))}
-          </div>
+          >
+            <Icon
+              icon={
+                dir === "rtl"
+                  ? "solar:alt-arrow-left-linear"
+                  : "solar:alt-arrow-right-linear"
+              }
+              className="text-xs"
+            />
+          </button>
         </div>
       </div>
-    </div>
-  );
-}
 
-function InfoCard({ title, value, icon }) {
-  return (
-    <div
-      className="
-        bg-gray-50
-        dark:bg-slate-800
-        rounded-2xl
-        border
-        border-gray-100
-        dark:border-slate-700
-        p-4
-        flex
-        items-center
-        justify-between
-      "
-    >
-      <div>
-        <p
-          className="
-            text-sm
-            text-gray-500
-            dark:text-gray-400
-          "
-        >
-          {title}
-        </p>
+      <div
+        ref={emblaRef}
+        className="overflow-hidden cursor-grab active:cursor-grabbing"
+      >
+        <div className="flex">
+          {hourly.map((item, index) => (
+            <div
+              key={`${item.id}-${index}`}
+              className="
+                flex-[0_0_25%]
+                sm:flex-[0_0_16.666%]
+                md:flex-[0_0_12.5%]
+                py-3
+                px-2
+                border-e
+                border-zinc-100
+                dark:border-zinc-800
+                last:border-e-0
+                flex
+                flex-col
+                items-center
+                gap-2
+                text-center
+                select-none
+              "
+            >
+              <span className="text-[11px] tabular-nums text-zinc-500 dark:text-zinc-400">
+                {item.time}
+              </span>
 
-        <p
-          className="
-            text-xl
-            font-bold
-            text-gray-800
-            dark:text-white
-            mt-1
-          "
-        >
-          {value}
-        </p>
+              <Icon
+                icon={item.icon}
+                className={`text-lg ${item.iconTone}`}
+              />
+
+              <span
+                dir="ltr"
+                className="text-xs font-semibold tabular-nums text-zinc-900 dark:text-zinc-100"
+              >
+                {item.temp}
+              </span>
+            </div>
+          ))}
+        </div>
       </div>
-
-      <Icon
-        icon={icon}
-        className="
-          text-4xl
-          text-yellow-500
-        "
-      />
-    </div>
-  );
-}
-
-function InfoBox({ title, value }) {
-  return (
-    <div
-      className="
-        bg-gray-50
-        dark:bg-slate-800
-        rounded-2xl
-        border
-        border-gray-100
-        dark:border-slate-700
-        p-4
-      "
-    >
-      <p
-        className="
-          text-sm
-          text-gray-500
-          dark:text-gray-400
-        "
-      >
-        {title}
-      </p>
-
-      <p
-        className="
-          text-xl
-          font-bold
-          text-yellow-600
-          dark:text-yellow-400
-          mt-2
-        "
-      >
-        {value}
-      </p>
     </div>
   );
 }

@@ -1,343 +1,284 @@
+import { useEffect, useState } from "react";
 import { Icon } from "@iconify/react";
+import { useLanguage } from "../context/useLanguage";
+import { useUnits } from "../context/useUnits";
+import {
+  formatCoord,
+  getCurrentTimeFormatted,
+  getLocalizedCityName,
+  getLocalizedCountryName,
+  getWeatherIcon,
+  getWeatherIconTone,
+  getWeatherTextKey,
+  isSameCity,
+  readFavorites,
+  writeFavorites,
+} from "../utils/weatherFormatters";
 
-function getWeatherIcon(code, time) {
-  const hour = time ? Number(time.slice(11, 13)) : 12;
+function HeroWeather({ cityInfo, weather }) {
+  const { language, locale, t } = useLanguage();
+  const { formatTemp, formatPrecip } = useUnits();
+  const [favorites, setFavorites] = useState(() => readFavorites());
 
-  if (code === 0) {
-    if (hour >= 19 || hour < 6) {
-      return "solar:moon-bold-duotone";
+  useEffect(() => {
+    function syncFavorites() {
+      setFavorites(readFavorites());
     }
 
-    return "solar:sun-bold-duotone";
-  }
+    window.addEventListener("favoritesChanged", syncFavorites);
+    return () => {
+      window.removeEventListener("favoritesChanged", syncFavorites);
+    };
+  }, []);
 
-  if ([1, 2].includes(code)) {
-    return "solar:cloud-sun-bold-duotone";
-  }
-
-  if (code === 3) {
-    return "solar:cloud-bold-duotone";
-  }
-
-  if ([45, 48].includes(code)) {
-    return "solar:cloud-fog-bold-duotone";
-  }
-
-  if ([51, 53, 55, 61, 63, 65, 80, 81, 82].includes(code)) {
-    return "solar:cloud-rain-bold-duotone";
-  }
-
-  if ([71, 73, 75, 77, 85, 86].includes(code)) {
-    return "solar:cloud-snow-bold-duotone";
-  }
-
-  if ([95, 96, 99].includes(code)) {
-    return "solar:cloud-bolt-bold-duotone";
-  }
-
-  return "solar:cloud-bold-duotone";
-}
-
-/* =========================================
-   متن وضعیت آب‌وهوا
-========================================= */
-
-function getWeatherText(code, time) {
-  const hour = time ? Number(time.slice(11, 13)) : 12;
-
-  if (code === 0) {
-    if (hour >= 19 || hour < 6) {
-      return "صاف";
-    }
-
-    return "آفتابی";
-  }
-
-  if ([1, 2].includes(code)) {
-    return "کمی ابری";
-  }
-
-  if (code === 3) {
-    return "ابری";
-  }
-
-  if ([45, 48].includes(code)) {
-    return "مه";
-  }
-
-  if ([51, 53, 55, 61, 63, 65, 80, 81, 82].includes(code)) {
-    return "بارانی";
-  }
-
-  if ([71, 73, 75, 77, 85, 86].includes(code)) {
-    return "برفی";
-  }
-
-  if ([95, 96, 99].includes(code)) {
-    return "طوفانی";
-  }
-
-  return "نامشخص";
-}
-
-/* =========================================
-   Hero Weather
-========================================= */
-
-function HeroWeather({ city = "هرات", weather }) {
-  if (!weather?.current) {
+  if (!weather?.current || !cityInfo) {
     return null;
   }
 
-  const temperature =
-    weather.current.temperature_2m != null
-      ? `${Math.round(weather.current.temperature_2m)}°`
-      : "—";
+  const temperature = formatTemp(weather.current.temperature_2m);
+  const todayMax = formatTemp(weather.daily?.temperature_2m_max?.[0]);
+  const todayMin = formatTemp(weather.daily?.temperature_2m_min?.[0]);
 
   const weatherCode = weather.current.weather_code;
-
   const currentTime = weather.current.time || "";
+  const isDay = weather.current.is_day ?? null;
 
-  const condition = getWeatherText(weatherCode, currentTime);
+  const condition = t(getWeatherTextKey(weatherCode, currentTime, isDay));
+  const icon = getWeatherIcon(weatherCode, currentTime, isDay);
+  const iconTone = getWeatherIconTone(weatherCode, currentTime, isDay);
 
-  const icon = getWeatherIcon(weatherCode, currentTime);
+  const isFavorite = favorites.some((item) => isSameCity(item, cityInfo));
+  const localTime = getCurrentTimeFormatted(weather.timezone || "UTC", locale);
+  const displayCity = getLocalizedCityName(cityInfo, language);
+  const displayCountry = getLocalizedCountryName(cityInfo, language);
+
+  const precipProb = weather.daily?.precipitation_probability_max?.[0];
+  const currentPrecip = weather.current.precipitation;
+  const cloudCover = weather.current.cloud_cover;
+
+  function toggleFavorite() {
+    const updated = isFavorite
+      ? favorites.filter((item) => !isSameCity(item, cityInfo))
+      : [...favorites, cityInfo];
+
+    setFavorites(updated);
+    writeFavorites(updated);
+  }
 
   return (
     <section
       className="
-        relative
-        overflow-hidden
-        rounded-4xl
-
-        bg-gradient-to-br
-        from-amber-400
-        via-orange-400
-        to-yellow-500
-
-        dark:bg-gradient-to-br
-        dark:from-slate-950
-        dark:via-slate-900
-        dark:to-blue-950
-
-        text-white
-        shadow-xl
-        shadow-orange-200/40
-        dark:shadow-black/40
-
-        p-7
-        md:p-10
-
-        transition-all
-        duration-500
+        bg-white
+        dark:bg-zinc-900
+        border
+        border-zinc-200/80
+        dark:border-zinc-800
+        rounded-xl
+        p-5
+        sm:p-6
+        flex
+        flex-col
+        justify-between
+        gap-6
       "
     >
-      {/* =====================================
-          نور و افکت Light Mode
-      ====================================== */}
-
-      <div
-        className="
-          absolute
-          -top-24
-          -right-24
-          w-72
-          h-72
-          rounded-full
-          bg-yellow-200/30
-          blur-3xl
-
-          dark:bg-blue-500/10
-        "
-      />
-
-      <div
-        className="
-          absolute
-          -bottom-28
-          -left-24
-          w-80
-          h-80
-          rounded-full
-          bg-orange-200/20
-          blur-3xl
-
-          dark:bg-indigo-500/10
-        "
-      />
-
-      {/* =====================================
-          افکت مخصوص Dark Mode
-      ====================================== */}
-
-      <div
-        className="
-          hidden
-          dark:block
-          absolute
-          top-10
-          left-1/3
-          w-40
-          h-40
-          rounded-full
-          bg-blue-500/10
-          blur-3xl
-        "
-      />
-
-      {/* =====================================
-          محتوای اصلی
-      ====================================== */}
-
-      <div
-        className="
-          relative
-          z-10
-          flex
-          flex-col
-          md:flex-row
-          items-center
-          justify-between
-          gap-10
-        "
-      >
-        {/* =================================
-            اطلاعات شهر
-        ================================== */}
-
-        <div className="text-center md:text-right">
-          {/* شهر */}
-
-          <div
-            className="
-              flex
-              items-center
-              justify-center
-              md:justify-start
-              gap-2
-              mb-5
-            "
-          >
-            <Icon
-              icon="solar:location-bold-duotone"
+      {/* Top Location Header */}
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1
               className="
-                text-3xl
-                text-yellow-100
-                dark:text-blue-300
-              "
-            />
-
-            <span
-              className="
-                text-lg
-                md:text-xl
-                font-medium
-                text-white
+                text-xl
+                sm:text-2xl
+                font-semibold
+                tracking-tight
+                text-zinc-950
+                dark:text-white
               "
             >
-              {city}، افغانستان
-            </span>
+              {displayCity}
+            </h1>
+
+            {displayCountry && (
+              <span
+                className="
+                  text-xs
+                  font-medium
+                  px-2
+                  py-0.5
+                  rounded-md
+                  bg-zinc-100
+                  dark:bg-zinc-800
+                  text-zinc-600
+                  dark:text-zinc-400
+                "
+              >
+                {displayCountry}
+              </span>
+            )}
+
+            {cityInfo.isDetected && (
+              <span
+                className="
+                  text-[11px]
+                  font-medium
+                  px-2
+                  py-0.5
+                  rounded-md
+                  bg-sky-50
+                  dark:bg-sky-500/10
+                  text-sky-700
+                  dark:text-sky-300
+                "
+              >
+                {t("detectedBadge")}
+              </span>
+            )}
           </div>
 
-          {/* دما */}
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-zinc-500 dark:text-zinc-400">
+            {localTime && (
+              <span className="tabular-nums">
+                {t("localTime")} {localTime}
+              </span>
+            )}
 
-          <h1
+            <span aria-hidden="true">·</span>
+
+            <span dir="ltr" className="tabular-nums">
+              {formatCoord(cityInfo.lat, cityInfo.lon)}
+            </span>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={toggleFavorite}
+          aria-label={
+            isFavorite
+              ? t("removeFavoriteAria", { city: displayCity })
+              : t("addFavoriteAria", { city: displayCity })
+          }
+          title={isFavorite ? t("savedCity") : t("saveCity")}
+          className="
+            h-8
+            px-2.5
+            rounded-lg
+            border
+            border-zinc-200
+            dark:border-zinc-800
+            bg-zinc-50
+            dark:bg-zinc-950/60
+            hover:bg-zinc-100
+            dark:hover:bg-zinc-800
+            flex
+            items-center
+            gap-1.5
+            text-xs
+            font-medium
+            text-zinc-700
+            dark:text-zinc-300
+            shrink-0
+            transition-colors
+            duration-150
+          "
+        >
+          <Icon
+            icon={isFavorite ? "solar:star-bold" : "solar:star-linear"}
+            className={`text-sm ${isFavorite ? "text-amber-500" : "text-zinc-400"}`}
+          />
+          <span className="hidden sm:inline">
+            {isFavorite ? t("savedCity") : t("saveCity")}
+          </span>
+        </button>
+      </div>
+
+      {/* Main Observation */}
+      <div className="flex items-end justify-between gap-6 pt-1">
+        <div>
+          <span
+            dir="ltr"
             className="
-              text-7xl
-              md:text-8xl
-              font-black
+              text-6xl
+              sm:text-7xl
+              font-light
               leading-none
               tracking-tight
-              text-white
-              drop-shadow-lg
+              tabular-nums
+              text-zinc-950
+              dark:text-white
             "
           >
             {temperature}
-          </h1>
+          </span>
 
-          {/* وضعیت */}
+          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="text-base font-medium text-zinc-800 dark:text-zinc-200">
+              {condition}
+            </span>
 
-          <p
-            className="
-              mt-5
-              text-2xl
-              md:text-3xl
-              font-semibold
-              text-white/95
-            "
-          >
-            {condition}
-          </p>
+            <span
+              className="text-zinc-300 dark:text-zinc-700"
+              aria-hidden="true"
+            >
+              |
+            </span>
+
+            <span className="text-xs sm:text-sm tabular-nums text-zinc-500 dark:text-zinc-400">
+              {t("high")}{" "}
+              <span
+                dir="ltr"
+                className="font-medium text-zinc-800 dark:text-zinc-200"
+              >
+                {todayMax}
+              </span>
+              <span className="mx-1.5">·</span>
+              {t("low")}{" "}
+              <span
+                dir="ltr"
+                className="font-medium text-zinc-800 dark:text-zinc-200"
+              >
+                {todayMin}
+              </span>
+            </span>
+          </div>
         </div>
 
-        {/* =================================
-            آیکن وضعیت
-        ================================== */}
-
-        <div
-          className="
-            relative
-            flex
-            items-center
-            justify-center
-          "
-        >
-          {/* هاله Light */}
-
-          <div
-            className="
-              absolute
-              w-40
-              h-40
-              md:w-56
-              md:h-56
-              rounded-full
-
-              bg-yellow-200/30
-
-              blur-3xl
-              scale-125
-
-              dark:bg-blue-400/10
-            "
-          />
-
-          {/* هاله Dark */}
-
-          <div
-            className="
-              hidden
-              dark:block
-              absolute
-              w-44
-              h-44
-              md:w-60
-              md:h-60
-              rounded-full
-              bg-blue-400/10
-              blur-3xl
-            "
-          />
-
-          <Icon
-            icon={icon}
-            className="
-              relative
-              text-[150px]
-              md:text-[200px]
-
-              text-yellow-100
-
-              dark:text-blue-300
-
-              drop-shadow-[0_0_30px_rgba(255,255,255,0.20)]
-
-              dark:drop-shadow-[0_0_35px_rgba(96,165,250,0.25)]
-
-              transition-all
-              duration-500
-            "
-          />
+        <div className="shrink-0 flex items-center justify-center pb-1">
+          <Icon icon={icon} className={`text-6xl sm:text-7xl ${iconTone}`} />
         </div>
+      </div>
+
+      {/* Compact Secondary Telemetry Footer */}
+      <div className="pt-3 border-t border-zinc-100 dark:border-zinc-800/80 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-zinc-500 dark:text-zinc-400">
+        {precipProb != null && (
+          <span className="flex items-center gap-1.5 tabular-nums">
+            <Icon icon="solar:cloud-rain-linear" className="text-sm text-sky-600 dark:text-sky-400" />
+            <span>{t("precipChance")}:</span>
+            <span className="font-medium text-zinc-800 dark:text-zinc-200">
+              {Math.round(precipProb)}%
+            </span>
+          </span>
+        )}
+
+        {currentPrecip != null && currentPrecip > 0 && (
+          <span className="flex items-center gap-1.5 tabular-nums">
+            <span>{t("precipitation")}:</span>
+            <span dir="ltr" className="font-medium text-zinc-800 dark:text-zinc-200">
+              {formatPrecip(currentPrecip)}
+            </span>
+          </span>
+        )}
+
+        {cloudCover != null && (
+          <span className="flex items-center gap-1.5 tabular-nums">
+            <Icon icon="solar:cloud-linear" className="text-sm text-zinc-400" />
+            <span>{t("cloudCover")}:</span>
+            <span className="font-medium text-zinc-800 dark:text-zinc-200">
+              {Math.round(cloudCover)}%
+            </span>
+          </span>
+        )}
       </div>
     </section>
   );

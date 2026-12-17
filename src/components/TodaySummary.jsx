@@ -1,256 +1,242 @@
 import { Icon } from "@iconify/react";
+import { useLanguage } from "../context/useLanguage";
+import {
+  getAqiMeta,
+  getCurrentMinutesInTimezone,
+} from "../utils/weatherFormatters";
 
-function getWeatherIcon(code, time) {
-  const hour = time ? Number(time.slice(11, 13)) : 12;
-
-  // آسمان صاف
-  if (code === 0) {
-    // شب
-    if (hour >= 19 || hour < 6) {
-      return "solar:moon-bold-duotone";
-    }
-
-    // روز
-    return "solar:sun-bold-duotone";
-  }
-
-  // کمی ابری
-  if ([1, 2].includes(code)) {
-    return "solar:cloud-sun-bold-duotone";
-  }
-
-  // ابری
-  if (code === 3) {
-    return "solar:cloud-bold-duotone";
-  }
-
-  // مه
-  if ([45, 48].includes(code)) {
-    return "solar:cloud-fog-bold-duotone";
-  }
-
-  // باران
-  if ([51, 53, 55, 61, 63, 65, 80, 81, 82].includes(code)) {
-    return "solar:cloud-rain-bold-duotone";
-  }
-
-  // برف
-  if ([71, 73, 75, 77, 85, 86].includes(code)) {
-    return "solar:cloud-snow-bold-duotone";
-  }
-
-  // طوفان
-  if ([95, 96, 99].includes(code)) {
-    return "solar:cloud-bolt-bold-duotone";
-  }
-
-  return "solar:cloud-bold-duotone";
+function parseMinutes(isoTime) {
+  if (!isoTime) return null;
+  const [h, m] = isoTime.slice(11, 16).split(":").map(Number);
+  if (Number.isNaN(h) || Number.isNaN(m)) return null;
+  return h * 60 + m;
 }
 
-/* =========================================
-   متن وضعیت آب‌وهوا
-========================================= */
+function TodaySummary({ weather }) {
+  const { t } = useLanguage();
 
-function getWeatherText(code, time) {
-  const hour = time ? Number(time.slice(11, 13)) : 12;
-
-  // آسمان صاف
-  if (code === 0) {
-    if (hour >= 19 || hour < 6) {
-      return "صاف";
-    }
-
-    return "آفتابی";
-  }
-
-  // کمی ابری
-  if ([1, 2].includes(code)) {
-    return "کمی ابری";
-  }
-
-  // ابری
-  if (code === 3) {
-    return "ابری";
-  }
-
-  // مه
-  if ([45, 48].includes(code)) {
-    return "مه";
-  }
-
-  // باران
-  if ([51, 53, 55, 61, 63, 65, 80, 81, 82].includes(code)) {
-    return "بارانی";
-  }
-
-  // برف
-  if ([71, 73, 75, 77, 85, 86].includes(code)) {
-    return "برفی";
-  }
-
-  // طوفان
-  if ([95, 96, 99].includes(code)) {
-    return "طوفانی";
-  }
-
-  return "نامشخص";
-}
-
-/* =========================================
-   خلاصه وضعیت امروز
-========================================= */
-
-function TodaySummary({ city = "هرات", weather }) {
-  if (!weather?.current || !weather?.daily) {
+  if (!weather?.daily) {
     return null;
   }
 
-  const currentCode = weather.current.weather_code;
+  const sunriseStr = weather.daily.sunrise?.[0];
+  const sunsetStr = weather.daily.sunset?.[0];
 
-  const currentTime = weather.current.time || weather.daily.sunrise?.[0] || "";
+  const sunrise = sunriseStr ? sunriseStr.slice(11, 16) : "--:--";
+  const sunset = sunsetStr ? sunsetStr.slice(11, 16) : "--:--";
 
-  const summary = [
-    {
-      title: "طلوع آفتاب",
+  const srMin = parseMinutes(sunriseStr);
+  const ssMin = parseMinutes(sunsetStr);
+  const nowMin = getCurrentMinutesInTimezone(weather.timezone || "UTC");
 
-      value: weather.daily.sunrise?.[0]
-        ? weather.daily.sunrise[0].slice(11, 16)
-        : "--:--",
+  let daylightParts = null;
+  let sunProgress = null;
 
-      icon: "solar:sunrise-bold-duotone",
-    },
+  if (srMin != null && ssMin != null && ssMin > srMin) {
+    const total = ssMin - srMin;
+    daylightParts = {
+      hours: Math.floor(total / 60),
+      minutes: total % 60,
+    };
 
-    {
-      title: "غروب آفتاب",
+    const ratio = (nowMin - srMin) / total;
+    sunProgress = Math.min(Math.max(ratio, 0), 1);
+  }
 
-      value: weather.daily.sunset?.[0]
-        ? weather.daily.sunset[0].slice(11, 16)
-        : "--:--",
+  // Semi-circle arc geometry (viewBox 0 0 160 64)
+  // Center (80, 56), radius 56: from (24, 56) to (136, 56)
+  const angle = sunProgress != null ? Math.PI * (1 - sunProgress) : Math.PI;
+  const sunX = 80 + 56 * Math.cos(angle);
+  const sunY = 56 - 56 * Math.sin(angle);
+  const isDaytime =
+    srMin != null && ssMin != null && nowMin >= srMin && nowMin <= ssMin;
 
-      icon: "solar:sunset-bold-duotone",
-    },
-
-    {
-      title: "وضعیت امروز",
-
-      value: getWeatherText(currentCode, currentTime),
-
-      icon: getWeatherIcon(currentCode, currentTime),
-    },
-  ];
+  const aqi = weather.airQuality;
+  const aqiScore = aqi?.us_aqi != null ? Math.round(aqi.us_aqi) : null;
+  const aqiMeta = getAqiMeta(aqiScore);
 
   return (
-    <section className="w-full">
-      {/* =====================================
-          عنوان
-      ====================================== */}
-
-      <div className="mb-5">
-        <h2
-          className="
-            text-xl
-            font-bold
-            text-gray-800
-            dark:text-white
-          "
-        >
-          خلاصه وضعیت امروز {city}
-        </h2>
-      </div>
-
-      {/* =====================================
-          کارت‌ها
-      ====================================== */}
-
+    <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      {/* Solar Cycle Arc */}
       <div
+        aria-label={t("daylight")}
         className="
-          grid
-          grid-cols-1
-          sm:grid-cols-2
-          md:grid-cols-3
-          gap-5
+          bg-white
+          dark:bg-zinc-900
+          border
+          border-zinc-200/80
+          dark:border-zinc-800
+          rounded-xl
+          p-4
+          sm:p-5
+          flex
+          flex-col
+          justify-between
+          gap-3
         "
       >
-        {summary.map((item) => (
-          <div
-            key={item.title}
-            className="
-              group
-              rounded-3xl
-              bg-white
-              dark:bg-slate-900
-              border
-              border-gray-100
-              dark:border-slate-700
-              shadow-sm
-              p-5
-              flex
-              items-center
-              gap-4
-              transition-all
-              duration-300
-              hover:-translate-y-1
-              hover:shadow-xl
-              hover:border-yellow-200
-              dark:hover:border-yellow-500/30
-            "
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+            {t("sunrise")} · {t("sunset")}
+          </span>
+          {daylightParts && (
+            <span className="text-xs tabular-nums text-zinc-500 dark:text-zinc-400">
+              {t("daylight")}:{" "}
+              <strong className="font-medium text-zinc-800 dark:text-zinc-200">
+                {t("daylightValue", daylightParts)}
+              </strong>
+            </span>
+          )}
+        </div>
+
+        {/* SVG Sun Arc */}
+        <div className="flex items-center justify-center py-1">
+          <svg
+            viewBox="0 0 160 66"
+            className="w-full max-w-[220px] h-16 overflow-visible"
+            aria-hidden="true"
           >
-            {/* آیکن */}
-
-            <div
-              className="
-                w-14
-                h-14
-                shrink-0
-                rounded-2xl
-                bg-yellow-100
-                dark:bg-yellow-500/10
-                flex
-                items-center
-                justify-center
-                transition-all
-                duration-300
-                group-hover:scale-105
-              "
-            >
-              <Icon
-                icon={item.icon}
-                className="
-                  text-3xl
-                  text-yellow-500
-                "
+            {/* Horizon line */}
+            <line
+              x1="12"
+              y1="56"
+              x2="148"
+              y2="56"
+              className="stroke-zinc-200 dark:stroke-zinc-800"
+              strokeWidth="1"
+            />
+            {/* Full dashed arc */}
+            <path
+              d="M 24 56 A 56 56 0 0 1 136 56"
+              fill="none"
+              className="stroke-zinc-200 dark:stroke-zinc-700"
+              strokeWidth="1.5"
+              strokeDasharray="3 3"
+            />
+            {/* Active sun dot */}
+            {sunProgress != null && (
+              <circle
+                cx={sunX}
+                cy={sunY}
+                r="4.5"
+                className={
+                  isDaytime
+                    ? "fill-amber-500 dark:fill-amber-400"
+                    : "fill-zinc-400 dark:fill-zinc-600"
+                }
               />
-            </div>
+            )}
+          </svg>
+        </div>
 
-            {/* اطلاعات */}
-
-            <div className="min-w-0">
-              <p
-                className="
-                  text-sm
-                  font-medium
-                  text-gray-500
-                  dark:text-gray-400
-                "
-              >
-                {item.title}
-              </p>
-
-              <p
-                className="
-                  text-lg
-                  font-bold
-                  text-gray-800
-                  dark:text-white
-                  mt-1
-                  truncate
-                "
-              >
-                {item.value}
-              </p>
-            </div>
+        <div className="flex items-center justify-between text-xs">
+          <div className="flex items-center gap-1.5">
+            <Icon
+              icon="solar:sunrise-linear"
+              className="text-base text-amber-500 dark:text-amber-400"
+            />
+            <span className="text-zinc-500 dark:text-zinc-400">
+              {t("sunrise")}
+            </span>
+            <span
+              dir="ltr"
+              className="font-semibold tabular-nums text-zinc-900 dark:text-zinc-100"
+            >
+              {sunrise}
+            </span>
           </div>
-        ))}
+
+          <div className="flex items-center gap-1.5">
+            <Icon
+              icon="solar:sunset-linear"
+              className="text-base text-zinc-500 dark:text-zinc-400"
+            />
+            <span className="text-zinc-500 dark:text-zinc-400">
+              {t("sunset")}
+            </span>
+            <span
+              dir="ltr"
+              className="font-semibold tabular-nums text-zinc-900 dark:text-zinc-100"
+            >
+              {sunset}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Air Quality Index (AQI) */}
+      <div
+        aria-label={t("airQuality")}
+        className="
+          bg-white
+          dark:bg-zinc-900
+          border
+          border-zinc-200/80
+          dark:border-zinc-800
+          rounded-xl
+          p-4
+          sm:p-5
+          flex
+          flex-col
+          justify-between
+          gap-3
+        "
+      >
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+            {t("airQuality")}
+          </span>
+          {aqiScore != null && (
+            <span className={`text-xs font-semibold ${aqiMeta.tone}`}>
+              {t(aqiMeta.key)}
+            </span>
+          )}
+        </div>
+
+        <div className="space-y-2">
+          <div className="flex items-baseline gap-2">
+            <span
+              dir="ltr"
+              className="text-2xl font-semibold tabular-nums text-zinc-950 dark:text-white"
+            >
+              {aqiScore != null ? aqiScore : "—"}
+            </span>
+            <span className="text-xs text-zinc-400 dark:text-zinc-500">
+              {t("usAqiLabel")}
+            </span>
+          </div>
+
+          <div
+            dir="ltr"
+            className="w-full h-1.5 rounded-full bg-zinc-100 dark:bg-zinc-800 overflow-hidden"
+          >
+            <div
+              className={`h-full rounded-full transition-all duration-300 ${aqiMeta.bar}`}
+              style={{ width: `${aqiMeta.pct}%` }}
+            />
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between gap-3 text-[11px] text-zinc-500 dark:text-zinc-400 tabular-nums">
+          <span>
+            PM2.5:{" "}
+            <strong dir="ltr" className="font-medium text-zinc-800 dark:text-zinc-200">
+              {aqi?.pm2_5 != null ? `${Math.round(aqi.pm2_5)} µg/m³` : "—"}
+            </strong>
+          </span>
+          <span>
+            PM10:{" "}
+            <strong dir="ltr" className="font-medium text-zinc-800 dark:text-zinc-200">
+              {aqi?.pm10 != null ? `${Math.round(aqi.pm10)} µg/m³` : "—"}
+            </strong>
+          </span>
+          <span>
+            O₃:{" "}
+            <strong dir="ltr" className="font-medium text-zinc-800 dark:text-zinc-200">
+              {aqi?.ozone != null ? `${Math.round(aqi.ozone)} µg/m³` : "—"}
+            </strong>
+          </span>
+        </div>
       </div>
     </section>
   );

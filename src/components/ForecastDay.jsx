@@ -1,153 +1,127 @@
-// src/components/ForecastDay.jsx
-
 import { Icon } from "@iconify/react";
 
-function ForecastDay({ day, icon, min, max, open }) {
+function ForecastDay({
+  day,
+  icon,
+  iconTone,
+  description,
+  precipProb,
+  min,
+  max,
+  minVal,
+  maxVal,
+  rangeMin,
+  rangeMax,
+  open,
+}) {
+  const span = rangeMax - rangeMin;
+  const hasRange =
+    span > 0 && minVal != null && maxVal != null && !Number.isNaN(span);
+
+  const leftPct = hasRange ? ((minVal - rangeMin) / span) * 100 : 0;
+  const widthPct = hasRange
+    ? Math.max(((maxVal - minVal) / span) * 100, 8)
+    : 100;
+
   return (
     <div
       className={`
-      flex
-      items-center
-      justify-between
-      p-5
-      rounded-3xl
-      cursor-pointer
-      transition-all
-      duration-300
-
-      ${
-        open
-          ? "bg-yellow-50 dark:bg-yellow-500/10"
-          : "hover:bg-yellow-50 dark:hover:bg-slate-800"
-      }
-
+        px-4
+        sm:px-5
+        py-3.5
+        flex
+        items-center
+        justify-between
+        gap-3
+        sm:gap-4
+        cursor-pointer
+        transition-colors
+        duration-150
+        ${
+          open
+            ? "bg-zinc-50 dark:bg-zinc-800/50"
+            : "hover:bg-zinc-50/80 dark:hover:bg-zinc-800/30"
+        }
       `}
     >
-      {/* Day + Icon */}
-
-      <div
-        className="
-        flex
-        items-center
-        gap-4
-        "
-      >
-        <div
-          className="
-          w-14
-          h-14
-          rounded-2xl
-          bg-yellow-100
-          dark:bg-yellow-500/10
-          flex
-          items-center
-          justify-center
-          transition-all
-          duration-300
-          "
+      {/* Day */}
+      <div className="w-24 sm:w-28 shrink-0 text-start">
+        <span
+          className={`
+            text-sm
+            truncate
+            block
+            ${
+              open
+                ? "font-semibold text-zinc-950 dark:text-white"
+                : "font-medium text-zinc-800 dark:text-zinc-200"
+            }
+          `}
         >
-          <Icon
-            icon={icon}
-            className="
-            text-3xl
-            text-yellow-500
-            "
-          />
-        </div>
-
-        <div className="text-right">
-          <p
-            className={`
-            font-bold
-            text-lg
-            transition-all
-
-            ${open ? "text-yellow-600" : "text-gray-800 dark:text-white"}
-
-            `}
-          >
-            {day}
-          </p>
-        </div>
+          {day}
+        </span>
       </div>
 
-      {/* Temperature + Arrow */}
-
-      <div
-        className="
-        flex
-        items-center
-        gap-4
-        md:gap-6
-        "
-      >
-        <div className="text-center">
-          <p
-            className="
-            text-xs
-            text-gray-400
-            dark:text-gray-500
-            "
+      {/* Condition Icon + Label + Rain Prob */}
+      <div className="flex-1 min-w-0 flex items-center gap-2.5">
+        <Icon icon={icon} className={`text-xl shrink-0 ${iconTone}`} />
+        <span className="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 truncate">
+          {description}
+        </span>
+        {precipProb >= 15 && (
+          <span
+            dir="ltr"
+            className="text-[11px] font-medium tabular-nums text-sky-600 dark:text-sky-400 shrink-0"
           >
-            کمترین
-          </p>
+            {precipProb}%
+          </span>
+        )}
+      </div>
 
-          <p
-            className="
-            font-bold
-            text-yellow-600
-            "
-          >
-            {min}
-          </p>
-        </div>
-
-        <div className="text-center">
-          <p
-            className="
-            text-xs
-            text-gray-400
-            dark:text-gray-500
-            "
-          >
-            بیشترین
-          </p>
-
-          <p
-            className="
-            font-bold
-            text-orange-500
-            "
-          >
-            {max}
-          </p>
-        </div>
-
-        <div
-          className="
-          w-10
-          h-10
-          rounded-xl
-          bg-yellow-100
-          dark:bg-yellow-500/10
-          flex
-          items-center
-          justify-center
-          "
+      {/* Temperature Span */}
+      <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+        <span
+          dir="ltr"
+          className="w-8 text-center text-sm tabular-nums text-zinc-500 dark:text-zinc-400"
         >
-          <Icon
-            icon="solar:alt-arrow-down-bold"
-            className={`
-            text-2xl
-            text-yellow-500
-            transition-transform
-            duration-300
+          {min}
+        </span>
 
-            ${open ? "rotate-180" : "rotate-0"}
-
-            `}
-          />
+        {/* Proportional Range Bar */}
+        <div
+          dir="ltr"
+          className="hidden sm:block w-24 md:w-32 h-1.5 rounded-full bg-zinc-100 dark:bg-zinc-800 relative overflow-hidden"
+          aria-hidden="true"
+        >
+          {hasRange && (
+            <div
+              className="absolute top-0 bottom-0 rounded-full bg-sky-500/80 dark:bg-sky-400/80"
+              style={{
+                left: `${leftPct}%`,
+                width: `${Math.min(widthPct, 100 - leftPct)}%`,
+              }}
+            />
+          )}
         </div>
+
+        <span
+          dir="ltr"
+          className="w-8 text-center text-sm font-semibold tabular-nums text-zinc-900 dark:text-zinc-100"
+        >
+          {max}
+        </span>
+
+        <Icon
+          icon="solar:alt-arrow-down-linear"
+          className={`
+            text-base
+            text-zinc-400
+            dark:text-zinc-500
+            transition-transform
+            duration-200
+            ${open ? "rotate-180 text-zinc-700 dark:text-zinc-200" : ""}
+          `}
+        />
       </div>
     </div>
   );

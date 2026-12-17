@@ -1,379 +1,303 @@
-import { useEffect, useState } from "react";
-import { Icon } from "@iconify/react";
-import { useTheme } from "../context/ThemeContext";
+import { useMemo, useState } from "react";
+import { useTheme } from "../context/useTheme";
+import { useLanguage } from "../context/useLanguage";
+import { useUnits } from "../context/useUnits";
+import { useDocumentMeta } from "../hooks/useDocumentMeta";
 import CustomSelect from "../components/CustomSelect";
-import afghanistanCities from "../data/afghanistanCities";
+import { DEFAULT_FALLBACK_CITY, presetCities } from "../data/worldCities";
+import {
+  getCityKey,
+  getLocalizedCityName,
+  getLocalizedCountryName,
+  isAutoLocationEnabled,
+  readSelectedCity,
+  setAutoLocationEnabled,
+  writeSelectedCity,
+} from "../utils/weatherFormatters";
 
 function Settings() {
   const { darkMode, toggleTheme, setDarkMode } = useTheme();
+  const { language, languages, setLanguage, t } = useLanguage();
+  const { unit, setUnit } = useUnits();
 
-  const [defaultCity, setDefaultCity] = useState(
-    localStorage.getItem("selectedCity") || "هرات",
+  const [autoLocation, setAutoLocation] = useState(isAutoLocationEnabled);
+  const [defaultCity, setDefaultCity] = useState(readSelectedCity);
+
+  useDocumentMeta({
+    title: `${t("settingsTitle")} | ${t("brandName")}`,
+    description: t("settingsSubtitle"),
+    path: "/settings",
+  });
+
+  const cityOptions = useMemo(() => {
+    const list = [...presetCities];
+    if (
+      defaultCity &&
+      !list.some((item) => getCityKey(item) === getCityKey(defaultCity))
+    ) {
+      list.unshift(defaultCity);
+    }
+
+    return list.map((city) => {
+      const cityName = getLocalizedCityName(city, language);
+      const countryName = getLocalizedCountryName(city, language);
+      return {
+        value: getCityKey(city),
+        label: countryName ? `${cityName} (${countryName})` : cityName,
+        city,
+      };
+    });
+  }, [defaultCity, language]);
+
+  const languageOptions = useMemo(
+    () =>
+      languages.map((lang) => ({
+        value: lang.code,
+        label: lang.label,
+      })),
+    [languages],
   );
 
-  useEffect(() => {
-    localStorage.setItem("selectedCity", defaultCity);
+  const unitOptions = useMemo(
+    () => [
+      { value: "metric", label: t("metricLabel") },
+      { value: "imperial", label: t("imperialLabel") },
+    ],
+    [t],
+  );
 
-    window.dispatchEvent(new Event("cityChanged"));
-  }, [defaultCity]);
+  function handleCityChange(selectedKey) {
+    const match = cityOptions.find((opt) => opt.value === selectedKey);
+    if (!match) return;
+
+    const chosen = { ...match.city, isDetected: false };
+    setDefaultCity(chosen);
+    sessionStorage.setItem("manualCityChosen", "true");
+    writeSelectedCity(chosen);
+  }
+
+  function handleAutoLocationToggle() {
+    const next = !autoLocation;
+    setAutoLocation(next);
+    setAutoLocationEnabled(next);
+    if (next) {
+      sessionStorage.removeItem("manualCityChosen");
+    }
+  }
 
   function resetSettings() {
     setDarkMode(false);
+    setLanguage("fa");
+    setUnit("metric");
+    setAutoLocation(true);
+    setAutoLocationEnabled(true);
+    sessionStorage.removeItem("manualCityChosen");
+    setDefaultCity(DEFAULT_FALLBACK_CITY);
 
-    setDefaultCity("هرات");
-
-    localStorage.setItem("selectedCity", "هرات");
     localStorage.setItem("theme", "light");
-
     document.documentElement.classList.remove("dark");
-
-    window.dispatchEvent(new Event("cityChanged"));
+    writeSelectedCity(DEFAULT_FALLBACK_CITY);
   }
 
   return (
-    <main
-      className="
-        min-h-screen
+    <main className="max-w-3xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+      <header className="border-b border-zinc-200/80 dark:border-zinc-800 pb-5">
+        <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-zinc-950 dark:text-white">
+          {t("settingsTitle")}
+        </h1>
+        <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
+          {t("settingsSubtitle")}
+        </p>
+      </header>
 
-        bg-slate-50
-        dark:bg-slate-950
-
-        px-4
-        py-8
-
-        transition-colors
-        duration-500
-      "
-    >
-      <div
+      {/* General Preferences */}
+      <section
         className="
-          max-w-4xl
-          mx-auto
+          bg-white
+          dark:bg-zinc-900
+          border
+          border-zinc-200/80
+          dark:border-zinc-800
+          rounded-xl
+          divide-y
+          divide-zinc-100
+          dark:divide-zinc-800/80
         "
       >
-        {/* عنوان صفحه */}
-
-        <section
-          className="
-            bg-white
-            dark:bg-slate-900
-
-            rounded-3xl
-
-            border
-            border-gray-100
-            dark:border-slate-800
-
-            shadow-sm
-
-            p-6
-            md:p-8
-
-            mb-6
-
-            transition-colors
-            duration-500
-          "
+        <SettingRow
+          title={t("darkModeTitle")}
+          description={darkMode ? t("darkModeOnDesc") : t("darkModeOffDesc")}
         >
-          <div
-            className="
-              flex
-              items-center
-              gap-4
-            "
-          >
-            <div
-              className="
-                w-14
-                h-14
+          <ToggleButton
+            active={darkMode}
+            onClick={toggleTheme}
+            label={darkMode ? t("toggleLightAria") : t("toggleDarkAria")}
+          />
+        </SettingRow>
 
-                rounded-2xl
+        <SettingRow
+          title={t("languageSettingTitle")}
+          description={t("languageSettingDesc")}
+        >
+          <CustomSelect
+            value={language}
+            options={languageOptions}
+            onChange={setLanguage}
+          />
+        </SettingRow>
 
-                bg-yellow-100
-                dark:bg-blue-500/10
+        <SettingRow
+          title={t("tempUnitTitle")}
+          description={t("tempUnitDesc")}
+        >
+          <CustomSelect
+            value={unit}
+            options={unitOptions}
+            onChange={setUnit}
+          />
+        </SettingRow>
 
-                flex
-                items-center
-                justify-center
+        <SettingRow
+          title={t("autoLocationTitle")}
+          description={t("autoLocationDesc")}
+        >
+          <ToggleButton
+            active={autoLocation}
+            onClick={handleAutoLocationToggle}
+            label={t("autoLocationTitle")}
+          />
+        </SettingRow>
 
-                shrink-0
-              "
-            >
-              <Icon
-                icon="solar:settings-bold-duotone"
-                className="
-                  text-4xl
+        <SettingRow
+          title={t("defaultCityTitle")}
+          description={t("defaultCityDesc")}
+        >
+          <CustomSelect
+            value={getCityKey(defaultCity)}
+            options={cityOptions}
+            onChange={handleCityChange}
+          />
+        </SettingRow>
+      </section>
 
-                  text-yellow-500
-                  dark:text-blue-400
-
-                  transition-colors
-                  duration-500
-                "
-              />
-            </div>
-
-            <div>
-              <h1
-                className="
-                  text-3xl
-                  font-bold
-
-                  text-gray-800
-                  dark:text-white
-                "
-              >
-                تنظیمات
-              </h1>
-
-              <p
-                className="
-                  text-gray-500
-                  dark:text-gray-400
-
-                  mt-2
-                "
-              >
-                شخصی‌سازی برنامه هواشناسی
-              </p>
-            </div>
-          </div>
-        </section>
-
-        <div className="space-y-5">
-          {/* حالت تاریک */}
-
-          <SettingCard
-            icon={
-              darkMode
-                ? "solar:sun-bold-duotone"
-                : "solar:moon-stars-bold-duotone"
-            }
-            title={darkMode ? "حالت روشن" : "حالت تاریک"}
-            description={
-              darkMode ? "بازگشت به حالت روشن" : "فعال کردن حالت تاریک برنامه"
-            }
-          >
-            <ToggleButton active={darkMode} onClick={toggleTheme} />
-          </SettingCard>
-
-          {/* شهر پیش‌فرض */}
-
-          <SettingCard
-            icon="solar:map-point-bold-duotone"
-            title="شهر پیش‌فرض"
-            description="شهری که هنگام ورود نمایش داده می‌شود"
-          >
-            <CustomSelect
-              value={defaultCity}
-              options={afghanistanCities.map((city) => city.name)}
-              onChange={setDefaultCity}
-            />
-          </SettingCard>
+      {/* Reset Section */}
+      <section
+        className="
+          bg-white
+          dark:bg-zinc-900
+          border
+          border-zinc-200/80
+          dark:border-zinc-800
+          rounded-xl
+          p-5
+          flex
+          flex-col
+          sm:flex-row
+          sm:items-center
+          sm:justify-between
+          gap-4
+        "
+      >
+        <div>
+          <h2 className="text-sm font-semibold text-zinc-950 dark:text-white">
+            {t("resetTitle")}
+          </h2>
+          <p className="mt-1 text-xs sm:text-sm text-zinc-500 dark:text-zinc-400">
+            {t("resetDesc")}
+          </p>
         </div>
-
-        {/* بازنشانی */}
 
         <button
           type="button"
           onClick={resetSettings}
           className="
-            w-full
-
-            mt-6
-
-            bg-red-500
-            hover:bg-red-600
-
-            dark:bg-red-600
-            dark:hover:bg-red-700
-
-            text-white
-            font-bold
-
-            rounded-2xl
-
-            py-4
-
-            shadow-sm
-            hover:shadow-lg
-
-            transition-all
-            duration-300
-
-            hover:-translate-y-0.5
+            h-9
+            px-4
+            rounded-lg
+            border
+            border-red-200
+            dark:border-red-900/60
+            text-red-600
+            dark:text-red-400
+            hover:bg-red-50
+            dark:hover:bg-red-950/50
+            text-sm
+            font-medium
+            shrink-0
+            transition-colors
           "
         >
-          بازنشانی تنظیمات
+          {t("resetBtn")}
         </button>
-      </div>
+      </section>
     </main>
   );
 }
 
-function ToggleButton({ active, onClick }) {
+function SettingRow({ title, description, children }) {
+  return (
+    <div
+      className="
+        p-5
+        flex
+        flex-col
+        sm:flex-row
+        sm:items-center
+        sm:justify-between
+        gap-4
+      "
+    >
+      <div className="min-w-0">
+        <h2 className="text-sm font-semibold text-zinc-950 dark:text-white">
+          {title}
+        </h2>
+        <p className="mt-1 text-xs sm:text-sm text-zinc-500 dark:text-zinc-400">
+          {description}
+        </p>
+      </div>
+
+      <div className="shrink-0">{children}</div>
+    </div>
+  );
+}
+
+function ToggleButton({ active, onClick, label }) {
   return (
     <button
       type="button"
+      role="switch"
+      aria-checked={active}
       onClick={onClick}
-      aria-label={active ? "غیرفعال کردن حالت تاریک" : "فعال کردن حالت تاریک"}
+      aria-label={label}
       className={`
-        w-16
-        h-9
-
+        w-11
+        h-6
         rounded-full
-
-        transition-all
-        duration-300
-
         relative
-
-        focus:outline-none
-        focus:ring-2
-        focus:ring-offset-2
-        dark:focus:ring-offset-slate-900
-
+        transition-colors
+        duration-150
         ${
           active
-            ? `
-              bg-blue-500
-              dark:bg-blue-500
-              focus:ring-blue-400
-            `
-            : `
-              bg-gray-300
-              dark:bg-slate-700
-              focus:ring-yellow-400
-            `
+            ? "bg-sky-600 dark:bg-sky-500"
+            : "bg-zinc-200 dark:bg-zinc-700"
         }
       `}
     >
       <span
         className={`
           absolute
-          top-1
-
-          w-7
-          h-7
-
+          top-0.5
+          w-5
+          h-5
           rounded-full
-
           bg-white
-
-          shadow-sm
-
+          shadow-xs
           transition-all
-          duration-300
-
-          ${active ? "right-1" : "right-8"}
+          duration-150
+          ${active ? "start-[22px]" : "start-0.5"}
         `}
       />
     </button>
-  );
-}
-
-function SettingCard({ icon, title, description, children }) {
-  return (
-    <div
-      className="
-        bg-white
-        dark:bg-slate-900
-
-        rounded-3xl
-
-        border
-        border-gray-100
-        dark:border-slate-800
-
-        shadow-sm
-
-        p-5
-        md:p-6
-
-        flex
-        flex-col
-        sm:flex-row
-
-        sm:items-center
-        sm:justify-between
-
-        gap-5
-
-        transition-all
-        duration-500
-
-        hover:shadow-md
-      "
-    >
-      <div
-        className="
-          flex
-          items-center
-          gap-4
-        "
-      >
-        <div
-          className="
-            w-12
-            h-12
-
-            rounded-2xl
-
-            bg-yellow-100
-            dark:bg-blue-500/10
-
-            flex
-            items-center
-            justify-center
-
-            shrink-0
-          "
-        >
-          <Icon
-            icon={icon}
-            className="
-              text-3xl
-
-              text-yellow-500
-              dark:text-blue-400
-
-              transition-colors
-              duration-500
-            "
-          />
-        </div>
-
-        <div>
-          <h2
-            className="
-              text-xl
-              font-bold
-
-              text-gray-800
-              dark:text-white
-            "
-          >
-            {title}
-          </h2>
-
-          <p
-            className="
-              text-gray-500
-              dark:text-gray-400
-
-              mt-1
-
-              text-sm
-              md:text-base
-            "
-          >
-            {description}
-          </p>
-        </div>
-      </div>
-
-      <div className="shrink-0">{children}</div>
-    </div>
   );
 }
 

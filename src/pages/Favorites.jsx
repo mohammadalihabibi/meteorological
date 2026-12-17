@@ -1,123 +1,43 @@
 import { useEffect, useState } from "react";
 import { Icon } from "@iconify/react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 
-import afghanistanCities from "../data/afghanistanCities";
 import { getWeather } from "../services/weatherApi";
-
-function getWeatherIcon(code, time) {
-  const hour = time ? Number(time.slice(11, 13)) : new Date().getHours();
-
-  // Clear sky
-  if (code === 0) {
-    if (hour >= 19 || hour < 6) {
-      return "solar:moon-bold-duotone";
-    }
-
-    return "solar:sun-bold-duotone";
-  }
-
-  // Mainly clear / partly cloudy
-  if ([1, 2].includes(code)) {
-    return "solar:cloud-sun-bold-duotone";
-  }
-
-  // Overcast
-  if (code === 3) {
-    return "solar:cloud-bold-duotone";
-  }
-
-  // Fog
-  if ([45, 48].includes(code)) {
-    return "solar:cloud-fog-bold-duotone";
-  }
-
-  // Rain
-  if ([51, 53, 55, 61, 63, 65, 80, 81, 82].includes(code)) {
-    return "solar:cloud-rain-bold-duotone";
-  }
-
-  // Snow
-  if ([71, 73, 75, 77, 85, 86].includes(code)) {
-    return "solar:cloud-snow-bold-duotone";
-  }
-
-  // Thunderstorm
-  if ([95, 96, 99].includes(code)) {
-    return "solar:cloud-bolt-bold-duotone";
-  }
-
-  return "solar:cloud-bold-duotone";
-}
-
-function getWeatherText(code) {
-  if (code === 0) {
-    return "آفتابی";
-  }
-
-  if ([1, 2].includes(code)) {
-    return "کمی ابری";
-  }
-
-  if (code === 3) {
-    return "ابری";
-  }
-
-  if ([45, 48].includes(code)) {
-    return "مه";
-  }
-
-  if ([51, 53, 55, 61, 63, 65, 80, 81, 82].includes(code)) {
-    return "بارانی";
-  }
-
-  if ([71, 73, 75, 77, 85, 86].includes(code)) {
-    return "برفی";
-  }
-
-  if ([95, 96, 99].includes(code)) {
-    return "طوفانی";
-  }
-
-  return "نامشخص";
-}
+import { useLanguage } from "../context/useLanguage";
+import { useUnits } from "../context/useUnits";
+import { useDocumentMeta } from "../hooks/useDocumentMeta";
+import {
+  formatCoord,
+  getCityKey,
+  getLocalizedCityName,
+  getLocalizedCountryName,
+  getWeatherIcon,
+  getWeatherIconTone,
+  getWeatherTextKey,
+  isSameCity,
+  readFavorites,
+  writeFavorites,
+  writeSelectedCity,
+} from "../utils/weatherFormatters";
 
 function Favorites() {
-  const [favorites, setFavorites] = useState([]);
+  const { dir, language, t } = useLanguage();
+  const { formatTemp } = useUnits();
+  const [favorites, setFavorites] = useState(() => readFavorites());
   const [weatherData, setWeatherData] = useState({});
-  const [loading, setLoading] = useState(true);
-
-  // شهر انتخاب‌شده برای حذف
-  const [deleteCity, setDeleteCity] = useState(null);
+  const [loading, setLoading] = useState(() => readFavorites().length > 0);
+  const [deleteTarget, setDeleteTarget] = useState(null);
 
   const navigate = useNavigate();
 
-  /*
-    دریافت شهرهای مورد علاقه
-  */
-  useEffect(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem("favorites"));
+  useDocumentMeta({
+    title: `${t("favoritesTitle")} | ${t("brandName")}`,
+    description: t("favoritesSubtitle"),
+    path: "/favorites",
+  });
 
-      if (Array.isArray(saved)) {
-        setFavorites(saved);
-      } else {
-        setFavorites([]);
-      }
-    } catch (error) {
-      console.error("خطا در خواندن شهرهای مورد علاقه:", error);
-
-      setFavorites([]);
-    }
-  }, []);
-
-  /*
-    دریافت آب‌وهوای شهرهای مورد علاقه
-  */
   useEffect(() => {
     if (favorites.length === 0) {
-      setWeatherData({});
-      setLoading(false);
       return;
     }
 
@@ -130,22 +50,14 @@ function Favorites() {
 
       await Promise.all(
         favorites.map(async (favorite) => {
-          const cityName = favorite.city;
-
-          const city = afghanistanCities.find((item) => item.name === cityName);
-
-          if (!city) {
-            return;
-          }
-
+          const key = getCityKey(favorite);
           try {
-            const weather = await getWeather(city.lat, city.lon);
-
+            const weather = await getWeather(favorite.lat, favorite.lon);
             if (!cancelled) {
-              results[cityName] = weather;
+              results[key] = weather;
             }
           } catch (error) {
-            console.error(`خطا در دریافت آب‌وهوای ${cityName}:`, error);
+            console.error(`Error loading weather for ${favorite.name}:`, error);
           }
         }),
       );
@@ -163,569 +75,478 @@ function Favorites() {
     };
   }, [favorites]);
 
-  /*
-    حذف شهر
-    این تابع فقط زمانی اجرا می‌شود که
-    کاربر روی «بله» کلیک کند.
-  */
-  function removeCity(cityName) {
-    const updatedFavorites = favorites.filter((item) => item.city !== cityName);
+  useEffect(() => {
+    if (!deleteTarget) return;
 
+    function handleEscape(event) {
+      if (event.key === "Escape") {
+        setDeleteTarget(null);
+      }
+    }
+
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, [deleteTarget]);
+
+  function removeCity(targetCity) {
+    const targetKey = getCityKey(targetCity);
+    const updatedFavorites = favorites.filter(
+      (item) => !isSameCity(item, targetCity),
+    );
     setFavorites(updatedFavorites);
+    writeFavorites(updatedFavorites);
 
-    localStorage.setItem("favorites", JSON.stringify(updatedFavorites));
+    if (updatedFavorites.length === 0) {
+      setLoading(false);
+    }
 
     setWeatherData((previous) => {
       const updatedWeather = { ...previous };
-
-      delete updatedWeather[cityName];
-
+      delete updatedWeather[targetKey];
       return updatedWeather;
     });
   }
 
-  /*
-    باز کردن شهر
-  */
-  function openCity(cityName) {
-    localStorage.setItem("selectedCity", cityName);
-
-    window.dispatchEvent(new Event("cityChanged"));
-
+  function openCity(cityObj) {
+    sessionStorage.setItem("manualCityChosen", "true");
+    writeSelectedCity({ ...cityObj, isDetected: false });
     navigate("/");
   }
 
   return (
-    <main
-      className="
-      min-h-screen
-      bg-slate-50
-      dark:bg-slate-950
-      px-4
-      py-8
-      transition-colors
-      duration-300
-      "
-    >
-      <div
-        className="
-        max-w-7xl
-        mx-auto
-        "
-      >
-        {/* Header */}
-        <section className="mb-8">
-          <div>
-            <h1
-              className="
-              text-3xl
-              font-extrabold
-              text-slate-800
-              dark:text-white
-              "
-            >
-              شهرهای مورد علاقه
-            </h1>
+    <main className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+      {/* Header */}
+      <header className="flex items-end justify-between gap-4 border-b border-zinc-200/80 dark:border-zinc-800 pb-5">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-zinc-950 dark:text-white">
+            {t("favoritesTitle")}
+          </h1>
+          <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
+            {t("favoritesSubtitle")}
+          </p>
+        </div>
 
-            <p
-              className="
-              text-slate-500
-              dark:text-slate-400
-              mt-2
-              "
-            >
-              وضعیت فعلی شهرهای ذخیره‌شده شما
-            </p>
-          </div>
-        </section>
-
-        {/* Loading */}
-        {loading && favorites.length > 0 && (
-          <section
-            className="
-            bg-white
-            dark:bg-slate-900
-            rounded-3xl
-            border
-            border-slate-200
-            dark:border-slate-800
-            shadow-sm
-            p-10
-            text-center
-            "
-          >
-            <div
-              className="
-              mx-auto
-              mb-5
-              w-12
-              h-12
-              rounded-full
-              border-4
-              border-slate-200
-              dark:border-slate-700
-              border-t-yellow-500
-              dark:border-t-blue-500
-              animate-spin
-              "
-            />
-
-            <p
-              className="
-              text-lg
-              font-semibold
-              text-slate-700
-              dark:text-slate-200
-              "
-            >
-              در حال دریافت اطلاعات شهرها...
-            </p>
-
-            <p
-              className="
-              mt-2
-              text-sm
-              text-slate-500
-              dark:text-slate-400
-              "
-            >
-              اطلاعات آب‌وهوا از API دریافت می‌شود
-            </p>
-          </section>
+        {favorites.length > 0 && (
+          <span className="text-xs font-medium tabular-nums px-2.5 py-1 rounded-md bg-zinc-100 dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400">
+            {t("cityCount", { count: favorites.length })}
+          </span>
         )}
+      </header>
 
-        {/* Empty */}
-        {!loading && favorites.length === 0 && (
-          <section
-            className="
-            bg-white
-            dark:bg-slate-900
-            rounded-3xl
-            border
-            border-slate-200
-            dark:border-slate-800
-            shadow-sm
-            p-10
-            md:p-14
-            text-center
-            "
-          >
-            <div
-              className="
-              w-20
-              h-20
-              rounded-3xl
-              bg-yellow-50
-              dark:bg-blue-500/10
-              flex
-              items-center
-              justify-center
-              mx-auto
-              mb-6
-              "
-            >
-              <Icon
-                icon="solar:star-fall-bold-duotone"
-                className="
-                text-5xl
-                text-yellow-500
-                dark:text-blue-400
-                "
-              />
-            </div>
-
-            <h2
-              className="
-              text-2xl
-              font-bold
-              text-slate-800
-              dark:text-white
-              "
-            >
-              هنوز شهری اضافه نشده است
-            </h2>
-
-            <p
-              className="
-              mt-3
-              text-slate-500
-              dark:text-slate-400
-              "
-            >
-              شهرهای مورد علاقه خود را از بخش جستجو اضافه کنید.
-            </p>
-          </section>
-        )}
-
-        {/* Favorites */}
-        {!loading && favorites.length > 0 && (
-          <div
-            className="
-            grid
-            sm:grid-cols-2
-            lg:grid-cols-3
-            gap-5
-            "
-          >
-            {favorites.map((favorite) => {
-              const cityWeather = weatherData[favorite.city];
-
-              const current = cityWeather?.current;
-
-              const temperature =
-                current?.temperature_2m !== undefined
-                  ? `${Math.round(current.temperature_2m)}°`
-                  : "--°";
-
-              const condition =
-                current?.weather_code !== undefined
-                  ? getWeatherText(current.weather_code)
-                  : "اطلاعات در دسترس نیست";
-
-              const icon =
-                current?.weather_code !== undefined
-                  ? getWeatherIcon(current.weather_code, current.time)
-                  : "solar:cloud-bold-duotone";
-
-              return (
-                <div
-                  key={favorite.city}
-                  onClick={() => openCity(favorite.city)}
-                  className="
-                  group
-                  cursor-pointer
-                  bg-white
-                  dark:bg-slate-900
-                  rounded-3xl
-                  border
-                  border-slate-200
-                  dark:border-slate-800
-                  shadow-sm
-                  p-6
-                  hover:-translate-y-1
-                  hover:shadow-xl
-                  hover:border-yellow-200
-                  dark:hover:border-blue-500/30
-                  transition-all
-                  duration-300
-                  "
-                >
-                  {/* Top */}
-                  <div
-                    className="
-                    flex
-                    items-center
-                    justify-between
-                    "
-                  >
-                    {/* Weather Icon */}
-                    <div
-                      className="
-                      w-14
-                      h-14
-                      rounded-2xl
-                      bg-yellow-50
-                      dark:bg-blue-500/10
-                      border
-                      border-yellow-100
-                      dark:border-blue-500/20
-                      flex
-                      items-center
-                      justify-center
-                      group-hover:scale-105
-                      transition-transform
-                      duration-300
-                      "
-                    >
-                      <Icon
-                        icon={icon}
-                        className="
-                        text-4xl
-                        text-yellow-600
-                        dark:text-blue-400
-                        "
-                      />
-                    </div>
-
-                    {/* Delete Button */}
-                    <button
-                      type="button"
-                      aria-label={`حذف ${favorite.city}`}
-                      onClick={(event) => {
-                        event.stopPropagation();
-
-                        setDeleteCity(favorite.city);
-                      }}
-                      className="
-                      w-11
-                      h-11
-                      rounded-xl
-                      bg-yellow-50
-                      dark:bg-blue-500/10
-                      flex
-                      items-center
-                      justify-center
-                      hover:bg-yellow-100
-                      dark:hover:bg-blue-500/20
-                      hover:scale-105
-                      transition-all
-                      duration-200
-                      "
-                    >
-                      <Icon
-                        icon="solar:trash-bin-trash-bold-duotone"
-                        className="
-                        text-2xl
-                        text-yellow-500
-                        dark:text-blue-400
-                        "
-                      />
-                    </button>
-                  </div>
-
-                  {/* City */}
-                  <h2
-                    className="
-                    text-2xl
-                    font-bold
-                    text-slate-800
-                    dark:text-white
-                    mt-6
-                    "
-                  >
-                    {favorite.city}
-                  </h2>
-
-                  {/* Condition */}
-                  <p
-                    className="
-                    text-slate-500
-                    dark:text-slate-400
-                    mt-2
-                    "
-                  >
-                    {condition}
-                  </p>
-
-                  {/* Temperature */}
-                  <div
-                    className="
-                    mt-8
-                    flex
-                    items-end
-                    justify-between
-                    "
-                  >
-                    <div>
-                      <p
-                        className="
-                        text-sm
-                        text-slate-500
-                        dark:text-slate-400
-                        "
-                      >
-                        دمای فعلی
-                      </p>
-
-                      <p
-                        className="
-                        mt-1
-                        text-4xl
-                        font-extrabold
-                        text-slate-800
-                        dark:text-white
-                        "
-                      >
-                        {temperature}
-                      </p>
-                    </div>
-
-                    <Icon
-                      icon={icon}
-                      className="
-                      text-5xl
-                      text-yellow-600
-                      dark:text-blue-400
-                     
-                      "
-                    />
-                  </div>
-
-                  {/* Open */}
-                  <div
-                    className="
-                    mt-6
-                    pt-4
-                    border-t
-                    border-slate-100
-                    dark:border-slate-800
-                    flex
-                    items-center
-                    justify-between
-                    "
-                  >
-                    <span
-                      className="
-                      text-sm
-                      font-semibold
-                      text-yellow-500
-                      dark:text-blue-400
-                      "
-                    >
-                      مشاهده آب‌وهوا
-                    </span>
-
-                    <Icon
-                      icon="solar:arrow-left-bold"
-                      className="
-                      text-lg
-                      text-yellow-500
-                      dark:text-blue-400
-                      group-hover:-translate-x-1
-                      transition-transform
-                      "
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      {/* Delete Confirmation Modal */}
-      {deleteCity && (
+      {/* Loading Indicator */}
+      {loading && favorites.length > 0 && (
         <div
+          role="status"
+          aria-live="polite"
           className="
-          fixed
-          inset-0
-          z-50
-          flex
-          items-center
-          justify-center
-          bg-black/40
-          backdrop-blur-sm
-          px-4
+            bg-white
+            dark:bg-zinc-900
+            rounded-xl
+            border
+            border-zinc-200/80
+            dark:border-zinc-800
+            py-12
+            px-6
+            text-center
           "
-          onClick={() => setDeleteCity(null)}
         >
           <div
             className="
-            w-full
-            max-w-md
-            bg-white
-            dark:bg-slate-900
-            rounded-3xl
-            border
-            border-slate-200
-            dark:border-slate-800
-            shadow-2xl
-            p-7
-            text-center
-            "
-            onClick={(event) => event.stopPropagation()}
-          >
-            {/* Modal Icon */}
-            <div
-              className="
-              w-16
-              h-16
               mx-auto
-              rounded-2xl
-              bg-yellow-50
-              dark:bg-blue-500/10
+              w-8
+              h-8
+              rounded-full
+              border-2
+              border-zinc-200
+              dark:border-zinc-800
+              border-t-sky-600
+              dark:border-t-sky-400
+              animate-spin
+            "
+          />
+          <p className="mt-4 text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+            {t("loadingFavoritesTitle")}
+          </p>
+          <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+            {t("loadingSubtitle")}
+          </p>
+        </div>
+      )}
+
+      {/* Empty State */}
+      {!loading && favorites.length === 0 && (
+        <section
+          className="
+            bg-white
+            dark:bg-zinc-900
+            rounded-xl
+            border
+            border-zinc-200/80
+            dark:border-zinc-800
+            py-14
+            px-6
+            text-center
+          "
+        >
+          <div
+            className="
+              w-11
+              h-11
+              rounded-lg
+              bg-zinc-100
+              dark:bg-zinc-800
+              border
+              border-zinc-200/80
+              dark:border-zinc-700
               flex
               items-center
               justify-center
-              "
-            >
-              <Icon
-                icon="solar:trash-bin-trash-bold-duotone"
-                className="
-                text-3xl
-                text-yellow-500
-                dark:text-blue-400
-                "
-              />
-            </div>
+              mx-auto
+              mb-4
+              text-zinc-500
+              dark:text-zinc-400
+            "
+          >
+            <Icon icon="solar:star-linear" className="text-xl" />
+          </div>
 
-            {/* Title */}
-            <h2
-              className="
+          <h2 className="text-base font-semibold text-zinc-900 dark:text-white">
+            {t("emptyFavoritesTitle")}
+          </h2>
+
+          <p className="mt-1.5 text-sm text-zinc-500 dark:text-zinc-400 max-w-sm mx-auto">
+            {t("emptyFavoritesDesc")}
+          </p>
+
+          <Link
+            to="/"
+            className="
+              inline-flex
+              items-center
+              gap-2
               mt-5
-              text-xl
-              font-bold
-              text-slate-800
-              dark:text-white
-              "
-            >
-              آیا می‌خواهید این شهر را حذف کنید؟
-            </h2>
+              h-9
+              px-4
+              rounded-lg
+              bg-zinc-900
+              hover:bg-zinc-800
+              dark:bg-zinc-100
+              dark:hover:bg-zinc-200
+              text-white
+              dark:text-zinc-900
+              text-sm
+              font-medium
+              transition-colors
+            "
+          >
+            <span>{t("backToOverview")}</span>
+            <Icon
+              icon={
+                dir === "rtl"
+                  ? "solar:arrow-left-linear"
+                  : "solar:arrow-right-linear"
+              }
+              className="text-base"
+            />
+          </Link>
+        </section>
+      )}
 
-            {/* Description */}
-            <p
-              className="
-              mt-3
-              text-slate-500
-              dark:text-slate-400
-              leading-7
-              "
-            >
-              شهر «{deleteCity}» از شهرهای مورد علاقه شما حذف خواهد شد.
-            </p>
+      {/* Favorites Grid */}
+      {!loading && favorites.length > 0 && (
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {favorites.map((favorite) => {
+            const key = getCityKey(favorite);
+            const cityWeather = weatherData[key];
+            const current = cityWeather?.current;
+            const daily = cityWeather?.daily;
 
-            {/* Buttons */}
-            <div
-              className="
-              mt-7
-              flex
-              gap-3
-              "
-            >
-              {/* No */}
-              <button
-                type="button"
-                onClick={() => setDeleteCity(null)}
+            const temperature = formatTemp(current?.temperature_2m);
+
+            const condition =
+              current?.weather_code !== undefined
+                ? t(
+                    getWeatherTextKey(
+                      current.weather_code,
+                      current.time,
+                      current.is_day ?? null,
+                    ),
+                  )
+                : t("notAvailable");
+
+            const icon =
+              current?.weather_code !== undefined
+                ? getWeatherIcon(
+                    current.weather_code,
+                    current.time,
+                    current.is_day ?? null,
+                  )
+                : "solar:cloud-linear";
+
+            const iconTone =
+              current?.weather_code !== undefined
+                ? getWeatherIconTone(
+                    current.weather_code,
+                    current.time,
+                    current.is_day ?? null,
+                  )
+                : "text-zinc-400";
+
+            const todayMax =
+              daily?.temperature_2m_max?.[0] != null
+                ? formatTemp(daily.temperature_2m_max[0])
+                : null;
+            const todayMin =
+              daily?.temperature_2m_min?.[0] != null
+                ? formatTemp(daily.temperature_2m_min[0])
+                : null;
+
+            const displayName = getLocalizedCityName(favorite, language);
+            const displayCountry = getLocalizedCountryName(favorite, language);
+
+            return (
+              <article
+                key={key}
+                onClick={() => openCity(favorite)}
                 className="
-                flex-1
-                py-3
-                rounded-2xl
-                bg-slate-100
-                dark:bg-slate-800
-                text-slate-700
-                dark:text-slate-200
-                font-bold
-                hover:bg-slate-200
-                dark:hover:bg-slate-700
-                transition-all
-                duration-200
+                  group
+                  cursor-pointer
+                  bg-white
+                  dark:bg-zinc-900
+                  rounded-xl
+                  border
+                  border-zinc-200/80
+                  dark:border-zinc-800
+                  p-5
+                  flex
+                  flex-col
+                  justify-between
+                  gap-5
+                  hover:border-zinc-300
+                  dark:hover:border-zinc-700
+                  transition-colors
+                  duration-150
                 "
               >
-                خیر
+                {/* Top: City & Delete */}
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <h2 className="text-base font-semibold text-zinc-950 dark:text-white truncate">
+                        {displayName}
+                      </h2>
+                      {displayCountry && (
+                        <span className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
+                          {displayCountry}
+                        </span>
+                      )}
+                    </div>
+                    <p
+                      dir="ltr"
+                      className="mt-0.5 text-[11px] tabular-nums text-zinc-400 dark:text-zinc-500 text-start"
+                    >
+                      {formatCoord(favorite.lat, favorite.lon)}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    aria-label={t("deleteCityAria", { city: displayName })}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setDeleteTarget(favorite);
+                    }}
+                    className="
+                      w-8
+                      h-8
+                      rounded-md
+                      flex
+                      items-center
+                      justify-center
+                      text-zinc-400
+                      hover:text-red-600
+                      dark:hover:text-red-400
+                      hover:bg-red-50
+                      dark:hover:bg-red-500/10
+                      transition-colors
+                      shrink-0
+                    "
+                  >
+                    <Icon
+                      icon="solar:trash-bin-trash-linear"
+                      className="text-base"
+                    />
+                  </button>
+                </div>
+
+                {/* Middle: Temp & Weather Icon */}
+                <div className="flex items-end justify-between gap-4">
+                  <div>
+                    <span
+                      dir="ltr"
+                      className="
+                        text-4xl
+                        font-light
+                        leading-none
+                        tracking-tight
+                        tabular-nums
+                        text-zinc-950
+                        dark:text-white
+                      "
+                    >
+                      {temperature}
+                    </span>
+
+                    <div className="mt-2 flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+                      <span className="font-medium text-zinc-700 dark:text-zinc-300">
+                        {condition}
+                      </span>
+                      {todayMax && todayMin && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span dir="ltr" className="tabular-nums">
+                            {todayMin} / {todayMax}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  <Icon icon={icon} className={`text-4xl ${iconTone}`} />
+                </div>
+
+                {/* Footer */}
+                <div
+                  className="
+                    pt-3
+                    border-t
+                    border-zinc-100
+                    dark:border-zinc-800/80
+                    flex
+                    items-center
+                    justify-between
+                    text-xs
+                    font-medium
+                    text-zinc-500
+                    dark:text-zinc-400
+                    group-hover:text-zinc-900
+                    dark:group-hover:text-zinc-200
+                    transition-colors
+                  "
+                >
+                  <span>{t("viewDetails")}</span>
+                  <Icon
+                    icon={
+                      dir === "rtl"
+                        ? "solar:arrow-left-linear"
+                        : "solar:arrow-right-linear"
+                    }
+                    className={`text-sm transition-transform ${
+                      dir === "rtl"
+                        ? "group-hover:-translate-x-0.5"
+                        : "group-hover:translate-x-0.5"
+                    }`}
+                  />
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Delete Confirmation Modal */}
+      {deleteTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-modal-title"
+          className="
+            fixed
+            inset-0
+            z-50
+            flex
+            items-center
+            justify-center
+            bg-black/40
+            backdrop-blur-[2px]
+            px-4
+          "
+          onClick={() => setDeleteTarget(null)}
+        >
+          <div
+            className="
+              w-full
+              max-w-sm
+              bg-white
+              dark:bg-zinc-900
+              rounded-xl
+              border
+              border-zinc-200
+              dark:border-zinc-800
+              shadow-xl
+              p-5
+            "
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2
+              id="delete-modal-title"
+              className="text-base font-semibold text-zinc-950 dark:text-white"
+            >
+              {t("deleteCityTitle")}
+            </h2>
+
+            <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400 leading-6">
+              {t("deleteCityDesc", {
+                city: getLocalizedCityName(deleteTarget, language),
+              })}
+            </p>
+
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="
+                  h-9
+                  px-4
+                  rounded-lg
+                  border
+                  border-zinc-200
+                  dark:border-zinc-700
+                  bg-white
+                  dark:bg-zinc-800
+                  text-zinc-700
+                  dark:text-zinc-200
+                  text-sm
+                  font-medium
+                  hover:bg-zinc-50
+                  dark:hover:bg-zinc-700
+                  transition-colors
+                "
+              >
+                {t("cancel")}
               </button>
 
-              {/* Yes */}
               <button
                 type="button"
                 onClick={() => {
-                  removeCity(deleteCity);
-                  setDeleteCity(null);
+                  removeCity(deleteTarget);
+                  setDeleteTarget(null);
                 }}
                 className="
-                flex-1
-                py-3
-                rounded-2xl
-                bg-yellow-500
-                dark:bg-blue-500
-                text-white
-                font-bold
-                hover:bg-yellow-600
-                dark:hover:bg-blue-600
-                transition-all
-                duration-200
+                  h-9
+                  px-4
+                  rounded-lg
+                  bg-red-600
+                  hover:bg-red-700
+                  text-white
+                  text-sm
+                  font-medium
+                  transition-colors
                 "
               >
-                بله
+                {t("confirmDelete")}
               </button>
             </div>
           </div>

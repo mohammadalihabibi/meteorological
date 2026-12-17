@@ -6,13 +6,19 @@ import "./index.css";
 import App from "./App.jsx";
 
 import { ThemeProvider } from "./context/ThemeContext";
+import { LanguageProvider } from "./context/LanguageContext";
+import { UnitProvider } from "./context/UnitContext";
 
 createRoot(document.getElementById("root")).render(
   <StrictMode>
     <BrowserRouter>
-      <ThemeProvider>
-        <App />
-      </ThemeProvider>
+      <LanguageProvider>
+        <UnitProvider>
+          <ThemeProvider>
+            <App />
+          </ThemeProvider>
+        </UnitProvider>
+      </LanguageProvider>
     </BrowserRouter>
   </StrictMode>,
 );
